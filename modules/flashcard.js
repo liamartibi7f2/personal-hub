@@ -72,7 +72,10 @@ const flashcardModule = (function () {
 
   // --- SRS state ---
   let _mode           = 'library';  // 'library' | 'study' | 'browse'
-  let _studyQueue     = [];         // Array of card indices for current study session
+  let _studyQueue     = [];         // Array of { deckId, cardIdx } for current study session
+  let _studyVaultMode = null;       // null = single deck, 'en' | 'zh' = Vault-wide Study All Due
+  let _studyUndoStack = [];         // Undo stack for current study session
+  let _sessionResults = [];         // Array of 'good' | 'hard' | 'again' for segmented progress bar
   let _sessionStats   = null;       // { reviewed: 0, correct: 0, hard: 0, again: 0, started: timestamp }
   let _cardFlipped     = false;      // Whether the card is flipped in study mode
   let _studyLocked     = false;      // Prevents double-click ghost advances during SRS assessment
@@ -88,7 +91,13 @@ const flashcardModule = (function () {
   let _sessionInitialized = false;
 
   // --- UI State ---
-  let _activeVault    = 'en';        // Which vault panel is visible: 'en' | 'zh'
+  let _activeVault     = 'en';       // Which vault panel is visible: 'en' | 'zh'
+  let _statsExpanded   = false;      // Collapsible analytics drawer in Library
+  let _deckSearchQuery = '';         // Deck search filter in Library
+  let _deckDueOnly     = false;      // "Due only" deck toggle in Library
+  let _browseView      = 'split';    // 'split' | 'carousel'
+  let _browseQuery     = '';         // Card search query in Browse mode
+  let _browseFilter    = 'all';      // 'all' | 'due' | 'struggling' | 'new' | 'learning' | 'mature' | 'image'
 
   // --- Card-face design prefs (device-local UI only; never touches card/deck data) ---
   const BACK_EXPANDED_KEY = 'hub_flashcard_back_expanded';        // '1' = keep "Show more" open
@@ -286,7 +295,32 @@ const flashcardModule = (function () {
       wallInFmt:             { en: 'in {t}', vi: 'sau {t}' },
       wallUnitMin:           { en: 'min', vi: 'phút' },
       wallUnitHour:          { en: 'h', vi: ' giờ' },
-      wallUnitDay:           { en: 'd', vi: ' ngày' }
+      wallUnitDay:           { en: 'd', vi: ' ngày' },
+
+      // --- Flashcard Studio v2 ---
+      studyAllVault:         { en: 'Study All Due', vi: 'Học tất cả đến hạn' },
+      allCaughtUp:           { en: 'All caught up', vi: 'Đã ôn xong' },
+      toggleStats:           { en: 'Analytics', vi: 'Thống kê' },
+      searchDecks:           { en: 'Search decks...', vi: 'Tìm bộ thẻ...' },
+      dueOnly:               { en: 'Due only', vi: 'Chỉ đến hạn' },
+      noMatchingDecks:       { en: 'No matching decks found.', vi: 'Không tìm thấy bộ thẻ phù hợp.' },
+      vaultSession:          { en: 'Vault Review', vi: 'Ôn cả kho' },
+      undoAction:            { en: 'Undo', vi: 'Hoàn tác' },
+      undoneToast:           { en: 'Undone last rating', vi: 'Đã hoàn tác lượt đánh giá' },
+      editCardShort:         { en: 'Edit', vi: 'Sửa' },
+      browseSplit:           { en: 'Split View', vi: 'Danh sách' },
+      browseCarousel:        { en: '3D Deck', vi: 'Thẻ 3D' },
+      searchCards:           { en: 'Search cards, meanings, notes...', vi: 'Tìm từ, nghĩa, ghi chú...' },
+      filterAll:             { en: 'All', vi: 'Tất cả' },
+      filterDue:             { en: 'Due', vi: 'Đến hạn' },
+      filterStruggling:      { en: 'Struggling', vi: 'Hay quên' },
+      filterImage:           { en: 'With photo', vi: 'Có ảnh' },
+      noMatchingCards:       { en: 'No cards match your filter.', vi: 'Không có thẻ nào khớp bộ lọc.' },
+      masteryLabel:          { en: 'Mastery', vi: 'Độ thuộc' },
+      backShort:             { en: 'Back', vi: 'Quay lại' },
+      keepStudyingVault:     { en: 'Keep Studying Vault', vi: 'Tiếp tục ôn kho' },
+      cardsRemainingLabel:   { en: 'left', vi: 'còn lại' },
+      reviewedLabel:         { en: 'reviewed', vi: 'đã ôn' }
     }
   };
 
@@ -353,46 +387,8 @@ const flashcardModule = (function () {
 
     // --- Flashcard sections that may be currently rendered ---
     var fcContainer = document.querySelector('.flashcard-app');
-    if (fcContainer) {
-      // Update vault tab labels
-      var enTab = fcContainer.querySelector('#vault-tab-en');
-      var zhTab = fcContainer.querySelector('#vault-tab-zh');
-      if (enTab) enTab.textContent = _('fc', 'enVaultLabel');
-      if (zhTab) zhTab.textContent = _('fc', 'zhVaultLabel');
-      // Update section header
-      var libHeader = fcContainer.querySelector('.flashcard-header .section-header');
-      if (libHeader) libHeader.textContent = '📚 ' + _('fc', 'deckLibrary');
-      // Update create button
-      var createBtn = fcContainer.querySelector('#btn-create-deck');
-      if (createBtn) {
-        createBtn.innerHTML = '<span style="font-size:1.1rem;">+</span> ' + _('fc', 'createNewDeck');
-      }
-      // Update deck card action buttons
-      fcContainer.querySelectorAll('.deck-play-btn').forEach(function (btn) {
-        btn.childNodes.forEach(function (node) {
-          if (node.nodeType === 3 && node.textContent.trim() === 'Study Due') {
-            node.textContent = ' ' + _('fc', 'studyDue');
-          }
-        });
-      });
-      fcContainer.querySelectorAll('.deck-browse-btn').forEach(function (btn) {
-        btn.textContent = _('fc', 'browseEdit');
-      });
-      // Update deck card meta labels
-      fcContainer.querySelectorAll('.deck-card-meta').forEach(function (meta) {
-        var html = meta.innerHTML;
-        html = html.replace(/Total Cards:/g, _('fc', 'totalCardsLabel') + ':');
-        html = html.replace(/Due for Review:/g, _('fc', 'dueForReview') + ':');
-        meta.innerHTML = html;
-      });
-      // Update "due" text in header
-      var headerSpan = fcContainer.querySelector('.flashcard-header span');
-      if (headerSpan) {
-        var txt = headerSpan.textContent;
-        if (txt && txt.indexOf('due') !== -1) {
-          headerSpan.textContent = txt.replace(/\bdue\b/g, _('fc', 'cardsDue'));
-        }
-      }
+    if (fcContainer && _container && _mode === 'library' && (!document.activeElement || document.activeElement.id !== 'fc-deck-search')) {
+      _renderDeckLibrary();
     }
 
     // --- Persist preference ---
@@ -457,6 +453,9 @@ const flashcardModule = (function () {
       _mode = 'library';
       _activeDeckId = null;
       _studyQueue = [];
+      _studyVaultMode = null;
+      _studyUndoStack = [];
+      _sessionResults = [];
       _sessionStats = null;
       _cardFlipped = false;
       _isProcessing = false;
@@ -497,6 +496,9 @@ const flashcardModule = (function () {
     _mode = 'library';
     _activeDeckId = null;
     _studyQueue = [];
+    _studyVaultMode = null;
+    _studyUndoStack = [];
+    _sessionResults = [];
     _sessionStats = null;
     _cardFlipped = false;
     _isProcessing = false;
@@ -506,6 +508,9 @@ const flashcardModule = (function () {
 
   function destroy() {
     _studyQueue = [];
+    _studyVaultMode = null;
+    _studyUndoStack = [];
+    _sessionResults = [];
     _sessionStats = null;
     _cardFlipped = false;
     _mode = 'library';
@@ -556,6 +561,14 @@ const flashcardModule = (function () {
     if (window._hubFlashcardNumberHandler) {
       document.removeEventListener('keydown', window._hubFlashcardNumberHandler);
       delete window._hubFlashcardNumberHandler;
+    }
+    if (window._hubFlashcardStudyExtraKeyHandler) {
+      document.removeEventListener('keydown', window._hubFlashcardStudyExtraKeyHandler);
+      delete window._hubFlashcardStudyExtraKeyHandler;
+    }
+    if (window._hubFlashcardStudyExtraKeyHandler) {
+      document.removeEventListener('keydown', window._hubFlashcardStudyExtraKeyHandler);
+      delete window._hubFlashcardStudyExtraKeyHandler;
     }
   }
 
@@ -2794,6 +2807,27 @@ const prompt = buildAIPrompt(word, _aiSchema);
     }
   }
 
+  function _deckMasteryCounts(deck) {
+    var cards = (deck && deck.cards) || [];
+    var mature = 0, young = 0, learning = 0, isNew = 0;
+    cards.forEach(function (c) {
+      var st = _cardState(c);
+      if (st === 'mature') mature++;
+      else if (st === 'young') young++;
+      else if (st === 'learning' || st === 'struggling') learning++;
+      else isNew++;
+    });
+    var total = cards.length;
+    var pct = total > 0 ? Math.round(((mature + young * 0.65) / total) * 100) : 0;
+    return { total: total, mature: mature, young: young, learning: learning, isNew: isNew, pct: pct };
+  }
+
+  function _countVaultDue(lang) {
+    return _decks.reduce(function (sum, d) {
+      return ((d.language || 'en') === lang) ? sum + _countDueCards(d) : sum;
+    }, 0);
+  }
+
   function _renderDeckLibrary() {
     if (!_container) return;
 
@@ -2802,7 +2836,14 @@ const prompt = buildAIPrompt(word, _aiSchema);
     var zhDecks = _decks.filter(function (d) { return d.language === 'zh'; });
 
     var totalCards = _decks.reduce(function (sum, d) { return sum + d.cards.length; }, 0);
-    var totalDue = _countTotalDueCards();
+    var enDue = _countVaultDue('en');
+    var zhDue = _countVaultDue('zh');
+    var activeVaultDue = _activeVault === 'zh' ? zhDue : enDue;
+
+    var todayRec = _peekDay(_dayKey());
+    var todayN = todayRec ? todayRec.n : 0;
+    var streak = _calcStreak();
+    var recall = _calcRecall(30);
 
     // --- Empty state: no decks at all ---
     if (_decks.length === 0) {
@@ -2839,36 +2880,49 @@ const prompt = buildAIPrompt(word, _aiSchema);
       var dDueRaw = _countDueCardsRaw(deck);
       var dHeld = Math.max(0, dDueRaw - dDue);
       var studyExtraOnly = (dDue === 0 && dHeld > 0);   // limit reached: offer an explicit "study extra"
+      var m = _deckMasteryCounts(deck);
+      var seg = function (n, cls) {
+        if (!dTotal || !n) return '';
+        return '<span class="fc-mseg fc-mseg--' + cls + '" style="width:' + ((n / dTotal) * 100).toFixed(2) + '%"></span>';
+      };
       return `
-        <div class="deck-card glass-card" data-deck-id="${_esc(deck.id)}">
+        <div class="deck-card glass-card" data-deck-id="${_esc(deck.id)}" data-title="${_esc(deck.title.toLowerCase())}" data-due="${dDue}">
           <div class="deck-card-top">
-            <h3 class="deck-card-title">${_esc(deck.title)}</h3>
+            <div class="fc-deck-heading">
+              <h3 class="deck-card-title">${_esc(deck.title)}</h3>
+              <span class="fc-due-pill${dDue > 0 ? ' is-due' : ''}">${dDue} ${_esc(_('fc', 'cardsDue'))}${dHeld > 0 ? ' (+' + dHeld + ')' : ''}</span>
+            </div>
             <div class="deck-card-actions-top">
-              <button class="deck-rename-btn" data-action="rename-deck" data-deck-id="${_esc(deck.id)}" title="Rename deck">
+              <button class="deck-rename-btn" data-action="rename-deck" data-deck-id="${_esc(deck.id)}" title="Rename deck" aria-label="Rename deck">
                 <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M17 3a2.83 2.83 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
                 </svg>
               </button>
-              <button class="deck-delete-btn" data-action="delete-deck" data-deck-id="${_esc(deck.id)}" title="Delete deck">🗑</button>
+              <button class="deck-delete-btn" data-action="delete-deck" data-deck-id="${_esc(deck.id)}" title="Delete deck" aria-label="Delete deck">🗑</button>
             </div>
           </div>
-          <div class="deck-card-meta">
-            ${_('fc', 'totalCardsLabel')}: ${dTotal} ·
-            <span style="color:${dDue > 0 ? 'var(--accent-primary)' : 'var(--text-muted)'};">
-              ${_('fc', 'dueForReview')}: ${dDue}
-            </span>
-            ${dHeld > 0 ? `<span class="fc-held-back">· +${dHeld} ${_esc(_('fc', 'heldBack'))}</span>` : ''}
+
+          <div class="fc-deck-mastery" title="${_esc(_('fc', 'masteryLabel'))}: ${m.pct}% (${m.mature} mature · ${m.young} young · ${m.learning} learning · ${m.isNew} new)">
+            <div class="fc-deck-mastery-track">
+              ${seg(m.mature, 'mature')}${seg(m.young, 'young')}${seg(m.learning, 'learning')}
+            </div>
+            <div class="deck-card-meta fc-deck-mastery-meta">
+              <span>${dTotal} ${_esc(_('fc', 'totalCardsLabel'))}</span>
+              <span>${_esc(_('fc', 'masteryLabel'))} <b>${m.pct}%</b></span>
+            </div>
           </div>
+
           ${_buildDeckWall(deck)}
+
           <div class="deck-card-actions">
             <button class="deck-play-btn" data-action="study" data-deck-id="${_esc(deck.id)}" ${studyExtraOnly ? 'data-ignore-limits="1"' : ''} ${(dDue === 0 && !studyExtraOnly) ? 'disabled style="opacity:0.35;cursor:not-allowed;box-shadow:none;"' : ''}>
               <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
                 <polygon points="4,2 16,10 4,18"/>
               </svg>
-              ${studyExtraOnly ? _esc(_('fc', 'studyExtra')) + ' (' + dHeld + ')' : _('fc', 'studyDue')}
+              ${studyExtraOnly ? _esc(_('fc', 'studyExtra')) + ' (' + dHeld + ')' : _esc(_('fc', 'studyDue'))}
             </button>
             <button class="deck-browse-btn" data-action="browse" data-deck-id="${_esc(deck.id)}">
-              ${_('fc', 'browseEdit')}
+              ${_esc(_('fc', 'browseEdit'))}
             </button>
           </div>
         </div>
@@ -2880,30 +2934,64 @@ const prompt = buildAIPrompt(word, _aiSchema);
     var enTabActive = _activeVault === 'en' ? ' hub-flashcard-vault-tab--active' : '';
     var zhTabActive = _activeVault === 'zh' ? ' hub-flashcard-vault-tab--active' : '';
 
-    // --- Render the sliding vault library ---
+    // --- Render the Studio Command Center ---
     _container.innerHTML = `
-      <div class="tab-content flashcard-app" style="align-items:stretch;">
+      <div class="tab-content flashcard-app fc-studio-lib" style="align-items:stretch;">
 
-        <!-- Global Header -->
-        <div class="flashcard-header" style="max-width:100%;">
-          <h2 class="section-header" style="margin-bottom:0;">📚 ${_('fc', 'deckLibrary')}</h2>
-          <span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);">
-            ${totalCards} cards · ${totalDue} ${_('fc', 'cardsDue')}
-          </span>
+        <!-- Hero Command Bar -->
+        <section class="fc-hero glass-card">
+          <div class="fc-hero-main">
+            <div class="fc-hero-title-row">
+              <h2 class="section-header" style="margin-bottom:0;">📚 ${_esc(_('fc', 'deckLibrary'))}</h2>
+              <span class="fc-hero-sub">${_decks.length} decks · ${totalCards} cards</span>
+            </div>
+            <div class="fc-hero-kpis">
+              <span class="fc-kpi-pill"><b>${todayN}</b> ${_esc(_('fc', 'statsToday'))}</span>
+              <span class="fc-kpi-pill">🔥 <b>${streak}${_esc(_('fc', 'statsDaysUnit'))}</b> ${_esc(_('fc', 'statsStreak'))}</span>
+              <span class="fc-kpi-pill">🎯 <b>${recall === null ? '—' : recall + '%'}</b> ${_esc(_('fc', 'statsRecall'))}</span>
+              <span class="fc-kpi-pill fc-kpi-pill--due" id="fc-hero-vault-due"><b>${activeVaultDue}</b> ${_esc(_('fc', 'cardsDue'))}</span>
+            </div>
+          </div>
+          <div class="fc-hero-actions">
+            <button type="button" class="btn btn-primary fc-hero-play" id="btn-study-vault-due" ${activeVaultDue === 0 ? 'disabled' : ''}>
+              ${activeVaultDue > 0 ? '▶ ' + _esc(_('fc', 'studyAllVault')) + ' (' + activeVaultDue + ')' : '✓ ' + _esc(_('fc', 'allCaughtUp'))}
+            </button>
+            <button type="button" class="btn btn-ghost fc-hero-btn" id="btn-create-deck">
+              + ${_esc(_('fc', 'createNewDeck'))}
+            </button>
+            <button type="button" class="btn btn-ghost fc-hero-btn fc-stats-toggle" id="btn-toggle-stats" aria-expanded="${_statsExpanded ? 'true' : 'false'}">
+              📈 ${_esc(_('fc', 'toggleStats'))} <span class="fc-chev">${_statsExpanded ? '▴' : '▾'}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Collapsible Analytics Drawer -->
+        <div class="fc-stats-drawer" id="fc-stats-drawer" ${_statsExpanded ? '' : 'hidden'}>
+          ${_renderStatsPanel()}
         </div>
 
-        ${_renderStatsPanel()}
+        <!-- Library Toolbar: Vault Tabs + Deck Filter -->
+        <div class="fc-lib-toolbar">
+          <div class="hub-flashcard-vault-tabs">
+            <button class="hub-flashcard-vault-tab hub-flashcard-vault-tab--en${enTabActive}" id="vault-tab-en">
+              🇬🇧 ${_esc(_('fc', 'enVaultLabel'))}
+              <span class="hub-flashcard-vault-tab-count">${enDecks.length}${enDue > 0 ? ' · ' + enDue : ''}</span>
+            </button>
+            <button class="hub-flashcard-vault-tab hub-flashcard-vault-tab--zh${zhTabActive}" id="vault-tab-zh">
+              🇨🇳 ${_esc(_('fc', 'zhVaultLabel'))}
+              <span class="hub-flashcard-vault-tab-count">${zhDecks.length}${zhDue > 0 ? ' · ' + zhDue : ''}</span>
+            </button>
+          </div>
 
-        <!-- Vault Tab Toggles -->
-        <div class="hub-flashcard-vault-tabs">
-          <button class="hub-flashcard-vault-tab hub-flashcard-vault-tab--en${enTabActive}" id="vault-tab-en">
-            🇬🇧 ${_('fc', 'enVaultLabel')}
-            <span class="hub-flashcard-vault-tab-count">${enDecks.length}</span>
-          </button>
-          <button class="hub-flashcard-vault-tab hub-flashcard-vault-tab--zh${zhTabActive}" id="vault-tab-zh">
-            🇨🇳 ${_('fc', 'zhVaultLabel')}
-            <span class="hub-flashcard-vault-tab-count">${zhDecks.length}</span>
-          </button>
+          <div class="fc-deck-filter">
+            <div class="fc-search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="fc-deck-search" class="fc-search-input" value="${_esc(_deckSearchQuery)}" placeholder="${_esc(_('fc', 'searchDecks'))}" autocomplete="off">
+            </div>
+            <button type="button" class="fc-filter-pill${_deckDueOnly ? ' is-active' : ''}" id="fc-deck-due-only" aria-pressed="${_deckDueOnly ? 'true' : 'false'}">
+              ${_esc(_('fc', 'dueOnly'))}
+            </button>
+          </div>
         </div>
 
         <!-- Sliding Vault Container -->
@@ -2920,6 +3008,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
                 <div class="deck-grid">
                   ${_sortDecks(enDecks).map(function (deck) { return _buildDeckCard(deck); }).join('')}
                 </div>
+                <p class="fc-filter-empty" hidden>${_esc(_('fc', 'noMatchingDecks'))}</p>
               `}
             </div>
 
@@ -2929,21 +3018,85 @@ const prompt = buildAIPrompt(word, _aiSchema);
                 <div class="deck-grid">
                   ${_sortDecks(zhDecks).map(function (deck) { return _buildDeckCard(deck); }).join('')}
                 </div>
+                <p class="fc-filter-empty" hidden>${_esc(_('fc', 'noMatchingDecks'))}</p>
               `}
             </div>
 
           </div>
         </div>
 
-        <!-- Create New Deck Button -->
-        <button class="deck-create-btn btn btn-primary" id="btn-create-deck">
-          <span style="font-size:1.1rem;">+</span> ${_('fc', 'createNewDeck')}
-        </button>
-
       </div>
     `;
 
     // --- Bind events ---
+    function _syncHeroVaultControls() {
+      var vDue = _activeVault === 'zh' ? zhDue : enDue;
+      var kpiEl = _container.querySelector('#fc-hero-vault-due');
+      if (kpiEl) kpiEl.innerHTML = '<b>' + vDue + '</b> ' + _esc(_('fc', 'cardsDue'));
+      var studyAllBtn = _container.querySelector('#btn-study-vault-due');
+      if (studyAllBtn) {
+        studyAllBtn.disabled = vDue === 0;
+        studyAllBtn.textContent = vDue > 0
+          ? ('▶ ' + _('fc', 'studyAllVault') + ' (' + vDue + ')')
+          : ('✓ ' + _('fc', 'allCaughtUp'));
+      }
+    }
+
+    function _applyDeckFilter() {
+      var q = (_deckSearchQuery || '').trim().toLowerCase();
+      ['#eng-panel', '#zho-panel'].forEach(function (sel) {
+        var panel = _container.querySelector(sel);
+        if (!panel) return;
+        var cards = panel.querySelectorAll('.deck-card');
+        if (!cards.length) return;
+        var shown = 0;
+        cards.forEach(function (el) {
+          var title = el.getAttribute('data-title') || '';
+          var due = parseInt(el.getAttribute('data-due') || '0', 10);
+          var ok = (!q || title.indexOf(q) !== -1) && (!_deckDueOnly || due > 0);
+          el.hidden = !ok;
+          if (ok) shown++;
+        });
+        var emptyMsg = panel.querySelector('.fc-filter-empty');
+        if (emptyMsg) emptyMsg.hidden = shown > 0;
+      });
+    }
+    _applyDeckFilter();
+
+    var btnStudyAll = _container.querySelector('#btn-study-vault-due');
+    if (btnStudyAll) btnStudyAll.addEventListener('click', function () {
+      _startVaultStudySession(_activeVault);
+    });
+
+    var btnToggleStats = _container.querySelector('#btn-toggle-stats');
+    var statsDrawer = _container.querySelector('#fc-stats-drawer');
+    if (btnToggleStats && statsDrawer) {
+      btnToggleStats.addEventListener('click', function () {
+        _statsExpanded = !_statsExpanded;
+        statsDrawer.hidden = !_statsExpanded;
+        btnToggleStats.setAttribute('aria-expanded', _statsExpanded ? 'true' : 'false');
+        var chev = btnToggleStats.querySelector('.fc-chev');
+        if (chev) chev.textContent = _statsExpanded ? '▴' : '▾';
+      });
+    }
+
+    var searchInp = _container.querySelector('#fc-deck-search');
+    if (searchInp) {
+      searchInp.addEventListener('input', function () {
+        _deckSearchQuery = searchInp.value;
+        _applyDeckFilter();
+      });
+    }
+
+    var dueOnlyBtn = _container.querySelector('#fc-deck-due-only');
+    if (dueOnlyBtn) {
+      dueOnlyBtn.addEventListener('click', function () {
+        _deckDueOnly = !_deckDueOnly;
+        dueOnlyBtn.classList.toggle('is-active', _deckDueOnly);
+        dueOnlyBtn.setAttribute('aria-pressed', _deckDueOnly ? 'true' : 'false');
+        _applyDeckFilter();
+      });
+    }
 
     // Create deck button — smart creation: auto-assign language from active vault
     var btnCreate = _container.querySelector('#btn-create-deck');
@@ -2963,6 +3116,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
         if (track) track.style.transform = 'translateX(0%)';
         tabEn.classList.add('hub-flashcard-vault-tab--active');
         if (tabZh) tabZh.classList.remove('hub-flashcard-vault-tab--active');
+        _syncHeroVaultControls();
+        _applyDeckFilter();
       });
     }
     if (tabZh) {
@@ -2972,6 +3127,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
         if (track) track.style.transform = 'translateX(-50%)';
         tabZh.classList.add('hub-flashcard-vault-tab--active');
         if (tabEn) tabEn.classList.remove('hub-flashcard-vault-tab--active');
+        _syncHeroVaultControls();
+        _applyDeckFilter();
       });
     }
 
@@ -3018,6 +3175,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
         } else if (action === 'browse') {
           _activeDeckId = deckId;
           _currentIndex = 0;
+          _browseQuery = '';
+          _browseFilter = 'all';
           _mode = 'browse';
           _cardFlipped = false;
           _renderApp();
@@ -3508,6 +3667,15 @@ const prompt = buildAIPrompt(word, _aiSchema);
      then enter study mode.
      ========================================================== */
 
+  function _resolveQueueItem(item) {
+    if (item && typeof item === 'object') {
+      var d = _decks.find(function (x) { return x.id === item.deckId; }) || null;
+      return d && d.cards[item.cardIdx] ? { deck: d, card: d.cards[item.cardIdx], cardIdx: item.cardIdx, deckId: d.id } : null;
+    }
+    var ad = _getActiveDeck();
+    return ad && ad.cards[item] ? { deck: ad, card: ad.cards[item], cardIdx: item, deckId: ad.id } : null;
+  }
+
   function _startStudySession(ignoreLimits) {
     const deck = _getActiveDeck();
     if (!deck) {
@@ -3518,9 +3686,9 @@ const prompt = buildAIPrompt(word, _aiSchema);
     }
 
     // ── SINGLE SOURCE OF TRUTH: unified due-card query ──
-    _studyQueue = _getDueCardIndices(deck, !!ignoreLimits);
+    const indices = _getDueCardIndices(deck, !!ignoreLimits);
 
-    if (_studyQueue.length === 0) {
+    if (indices.length === 0) {
       _showToast(_countDueCardsRaw(deck) > 0
         ? 'Daily limit reached for this deck. Use "Study extra" to keep going.'
         : 'No cards due in this deck! You\'re all caught up.');
@@ -3529,12 +3697,60 @@ const prompt = buildAIPrompt(word, _aiSchema);
       return;
     }
 
+    _studyQueue = indices.map(function (i) { return { deckId: deck.id, cardIdx: i }; });
+
     // Shuffle the queue for variety (Fisher-Yates)
     for (let i = _studyQueue.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [_studyQueue[i], _studyQueue[j]] = [_studyQueue[j], _studyQueue[i]];
     }
 
+    _studyVaultMode = null;
+    _studyUndoStack = [];
+    _sessionResults = [];
+    _sessionStats = {
+      reviewed: 0,
+      correct: 0,
+      hard: 0,
+      again: 0,
+      ms: 0,
+      started: Date.now()
+    };
+
+    _mode = 'study';
+    _cardFlipped = false;
+    _studyLocked = false;
+    _isProcessing = false;
+    _renderStudySession();
+  }
+
+  function _startVaultStudySession(vaultLang, ignoreLimits) {
+    var lang = vaultLang === 'zh' ? 'zh' : 'en';
+    var q = [];
+    _decks.forEach(function (d) {
+      if ((d.language || 'en') !== lang) return;
+      _getDueCardIndices(d, !!ignoreLimits).forEach(function (ci) {
+        q.push({ deckId: d.id, cardIdx: ci });
+      });
+    });
+
+    if (q.length === 0) {
+      _showToast(_('fc', 'allCaughtUp'));
+      _mode = 'library';
+      _renderApp();
+      return;
+    }
+
+    for (let i = q.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [q[i], q[j]] = [q[j], q[i]];
+    }
+
+    _studyQueue = q;
+    _studyVaultMode = lang;
+    _activeDeckId = null;
+    _studyUndoStack = [];
+    _sessionResults = [];
     _sessionStats = {
       reviewed: 0,
       correct: 0,
@@ -3559,34 +3775,60 @@ const prompt = buildAIPrompt(word, _aiSchema);
   function _renderStudySession() {
     if (!_container) return;
 
-    const deck = _getActiveDeck();
+    // Resolve first valid queue item (guards against deleted cards/decks)
+    let cur = null;
+    while (_studyQueue.length > 0 && !cur) {
+      cur = _resolveQueueItem(_studyQueue[0]);
+      if (!cur) _studyQueue.shift();
+    }
 
     // Check if queue is empty → completion
-    if (_studyQueue.length === 0) {
+    if (_studyQueue.length === 0 || !cur) {
       _renderCompletionScreen();
       return;
     }
 
-    const cardIdx = _studyQueue[0];
-    const cards = _getActiveCards();
-    const card = cards[cardIdx];
+    const deck = cur.deck;
+    const card = cur.card;
+    const cardIdx = cur.cardIdx;
     _cardShownAt = Date.now();      // answer-time tracking starts when the card appears
     const remaining = _studyQueue.length;
     const reviewed = _sessionStats ? _sessionStats.reviewed : 0;
+    const totalSteps = Math.max(1, reviewed + remaining);
+    const pctDone = Math.round((reviewed / totalSteps) * 100);
+    const pipsHtml = _sessionResults.slice(-36).map(function (st) {
+      return '<span class="fc-prog-pip is-' + st + '"></span>';
+    }).join('');
 
     _container.innerHTML = `
-      <div class="tab-content flashcard-app">
+      <div class="tab-content flashcard-app fc-studio-study">
 
-        <!-- Session top bar -->
-        <div class="srs-session-bar">
-          <span class="srs-session-counter">
-            <strong>${remaining}</strong> card${remaining !== 1 ? 's' : ''} remaining
-            · ${reviewed} reviewed
-          </span>
-          <button class="srs-btn-end-session" id="btn-end-session">End Session</button>
+        <!-- Study Studio HUD -->
+        <div class="fc-study-hud glass-card">
+          <div class="fc-study-hud-left">
+            <button type="button" class="srs-btn-end-session fc-hud-back" id="btn-end-session">← ${_esc(_('fc', 'backShort'))}</button>
+            <span class="fc-deck-chip">${_studyVaultMode ? '🌐 ' : ''}${_esc(deck.title)}</span>
+          </div>
+
+          <div class="fc-study-prog">
+            <div class="fc-study-prog-track" role="progressbar" aria-valuenow="${pctDone}" aria-valuemin="0" aria-valuemax="100">
+              <div class="fc-study-prog-pips">${pipsHtml}</div>
+              <div class="fc-study-prog-fill" style="width:${pctDone}%"></div>
+            </div>
+            <span class="srs-session-counter">
+              <strong>${remaining}</strong> ${_esc(_('fc', 'cardsRemainingLabel'))} · ${reviewed} ${_esc(_('fc', 'reviewedLabel'))}
+            </span>
+          </div>
+
+          <div class="fc-study-tools">
+            <button type="button" class="fc-hud-btn" id="btn-study-undo" ${_studyUndoStack.length === 0 ? 'disabled' : ''} title="${_esc(_('fc', 'undoAction'))} (Z)">
+              ↩ ${_esc(_('fc', 'undoAction'))} <kbd>Z</kbd>
+            </button>
+            <button type="button" class="fc-hud-btn" id="btn-study-edit" title="${_esc(_('fc', 'editCardShort'))} (E)">
+              ✏️ ${_esc(_('fc', 'editCardShort'))} <kbd>E</kbd>
+            </button>
+          </div>
         </div>
-
-        ${deck ? '<p style="font-family:var(--font-mono);font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Deck: ' + _esc(deck.title) + '</p>' : ''}
 
         <!-- 3D Card -->
         <div class="card-stage" id="card-stage">
@@ -3682,7 +3924,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
     // ── CRITICAL: bind events AFTER DOM is ready ──
     // This MUST happen after innerHTML replaces the DOM tree.
-    _bindStudyEvents(cardIdx);
+    _bindStudyEvents(cur);
 
     // ── RELEASE THE HARD LOCK: only after the DOM is fully rendered
     //    and events are bound. This prevents any action from firing
@@ -3718,8 +3960,11 @@ const prompt = buildAIPrompt(word, _aiSchema);
         or while the next card is rendering.
      ========================================================== */
 
-  function _bindStudyEvents(cardIdx) {
-    if (!_container) return;
+  function _bindStudyEvents(cur) {
+    if (!_container || !cur) return;
+    const deck = cur.deck;
+    const cardIdx = cur.cardIdx;
+    const deckLang = (deck && deck.language) || 'en';
 
     // ─────────────────────────────────────────────
     // STEP 0: CLEAN UP ALL PREVIOUS LISTENERS
@@ -3757,6 +4002,10 @@ const prompt = buildAIPrompt(word, _aiSchema);
     if (window._hubFlashcardNumberHandler) {
       document.removeEventListener('keydown', window._hubFlashcardNumberHandler);
       delete window._hubFlashcardNumberHandler;
+    }
+    if (window._hubFlashcardStudyExtraKeyHandler) {
+      document.removeEventListener('keydown', window._hubFlashcardStudyExtraKeyHandler);
+      delete window._hubFlashcardStudyExtraKeyHandler;
     }
 
     // ─────────────────────────────────────────────
@@ -3825,8 +4074,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
       const _enterTipEditMode = () => {
         if (_isProcessing || _cardFlipped) return;
-        var cards = _getActiveCards();
-        var card = cards[cardIdx];
+        var card = deck.cards[cardIdx];
+        if (!card) return;
         var currentTip = card.tip || '';
         if (tipInputEl) {
           tipInputEl.value = currentTip;
@@ -3864,10 +4113,9 @@ const prompt = buildAIPrompt(word, _aiSchema);
       };
 
       const _saveTipAndExit = () => {
-        var cards = _getActiveCards();
-        var card = cards[cardIdx];
+        var card = deck.cards[cardIdx];
+        if (!card) return;
         var newTipVal = tipInputEl ? tipInputEl.value.trim() : '';
-        var deck = _getActiveDeck();
 
         // Persist to card → deck → Firestore
         card.tip = newTipVal;
@@ -3883,9 +4131,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
       };
 
       const _cancelTipEdit = () => {
-        var cards = _getActiveCards();
-        var card = cards[cardIdx];
-        _exitEditModeAndUpdateUI(card.tip || '');
+        var card = deck.cards[cardIdx];
+        _exitEditModeAndUpdateUI((card && card.tip) || '');
         setTimeout(function () { if (clozeInput) clozeInput.focus(); }, 50);
       };
 
@@ -4012,8 +4259,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
       const _checkCloze = () => {
         if (_cardFlipped || _studyLocked || _isProcessing) return;
-        var cards = _getActiveCards();
-        var card = cards[cardIdx];
+        var card = deck.cards[cardIdx];
+        if (!card) return;
         var userAnswer = (clozeInput.value || '').trim();
         var userNorm = userAnswer.toLowerCase().replace(/\s+/g, ' ');
         var correctNorm = (card.term || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -4037,7 +4284,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
           // Autoplay audio if enabled
           if (_autoplayAudio && card && card.term) {
-            playPronunciation(card.term);
+            playPronunciation(card.term, deckLang);
           }
         } else {
           // ⚡ PARTIAL OR INCORRECT — show diff mask
@@ -4115,7 +4362,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
       });
 
       const spaceHandler = (e) => {
-        if (_isProcessing) return;
+        if (_isProcessing || document.getElementById('card-editor-overlay')) return;
         if (e.key === ' ' || e.key === 'Spacebar') {
           if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
           e.preventDefault();
@@ -4136,7 +4383,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
     // and user is NOT typing in an input/textarea
     // ═══════════════════════════════════════════
     const numberHandler = (e) => {
-      if (_isProcessing) return;                         // HARD LOCK
+      if (_isProcessing || document.getElementById('card-editor-overlay')) return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
       // CRITICAL GUARD: Only respond if the SRS assessment panel is visible (has .revealed class)
@@ -4155,11 +4402,27 @@ const prompt = buildAIPrompt(word, _aiSchema);
           setTimeout(() => btn.classList.remove('srs-btn-pressed'), 100);
         }
 
-        _handleAssessment(quality, cardIdx);
+        _handleAssessment(quality, cur);
       }
     };
     document.addEventListener('keydown', numberHandler);
     window._hubFlashcardNumberHandler = numberHandler;
+
+    // Keyboard Z (Undo) & E (Inline Edit)
+    const extraKeyHandler = (e) => {
+      if (_isProcessing || document.getElementById('card-editor-overlay')) return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+      var k = (e.key || '').toLowerCase();
+      if (k === 'z' && _studyUndoStack.length > 0) {
+        e.preventDefault();
+        _undoLastAssessment();
+      } else if (k === 'e' && cur && cur.card) {
+        e.preventDefault();
+        _showCardEditorModal(cur.card, false, { deckId: cur.deckId, cardIdx: cur.cardIdx });
+      }
+    };
+    document.addEventListener('keydown', extraKeyHandler);
+    window._hubFlashcardStudyExtraKeyHandler = extraKeyHandler;
 
     // ═══════════════════════════════════════════
     // ASSESSMENT BUTTON CLICKS — delegated on _container
@@ -4170,10 +4433,23 @@ const prompt = buildAIPrompt(word, _aiSchema);
       if (!btn) return;
       var quality = parseInt(btn.dataset.quality, 10);
       if (isNaN(quality)) return;
-      _handleAssessment(quality, cardIdx);
+      _handleAssessment(quality, cur);
     };
     _container.addEventListener('click', studyClickHandler);
     window._hubFlashcardStudyClickHandler = studyClickHandler;  // store for cleanup
+
+    // Study HUD: Undo & Inline Edit
+    const btnUndo = _container.querySelector('#btn-study-undo');
+    if (btnUndo) btnUndo.addEventListener('click', () => {
+      if (_isProcessing) return;
+      _undoLastAssessment();
+    });
+
+    const btnEditStudy = _container.querySelector('#btn-study-edit');
+    if (btnEditStudy) btnEditStudy.addEventListener('click', () => {
+      if (_isProcessing || !cur || !cur.card) return;
+      _showCardEditorModal(cur.card, false, { deckId: cur.deckId, cardIdx: cur.cardIdx });
+    });
 
     // End session button
     const btnEnd = _container.querySelector('#btn-end-session');
@@ -4181,6 +4457,9 @@ const prompt = buildAIPrompt(word, _aiSchema);
       btnEnd.addEventListener('click', () => {
         if (_isProcessing) return;
         _studyQueue = [];
+        _studyVaultMode = null;
+        _studyUndoStack = [];
+        _sessionResults = [];
         _mode = 'library';
         _activeDeckId = null;
         _cardFlipped = false;
@@ -4198,7 +4477,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
           var term = btn.dataset.speakerTerm;
           if (term) {
             btn.classList.add('speaking');
-            playPronunciation(term);
+            playPronunciation(term, btn.dataset.speakerLang || deckLang);
             var removeSpeaking = function () { btn.classList.remove('speaking'); };
             if (window.speechSynthesis) {
               var cleanup = function () {
@@ -4224,10 +4503,14 @@ const prompt = buildAIPrompt(word, _aiSchema);
   function _disableAllStudyButtons(disable) {
     if (!_container) return;
     var btns = _container.querySelectorAll(
-      '.srs-assessment-btn, .cloze-btn, #btn-end-session'
+      '.srs-assessment-btn, .cloze-btn, #btn-end-session, #btn-study-undo, #btn-study-edit'
     );
     btns.forEach(function (b) {
-      b.disabled = disable;
+      if (b.id === 'btn-study-undo' && !disable) {
+        b.disabled = _studyUndoStack.length === 0;
+      } else {
+        b.disabled = disable;
+      }
       b.style.pointerEvents = disable ? 'none' : '';
       b.style.opacity = disable ? '0.5' : '';
     });
@@ -4237,48 +4520,54 @@ const prompt = buildAIPrompt(word, _aiSchema);
      HANDLE ASSESSMENT (SM-2 update + advance queue)
      ========================================================== */
 
-  function _handleAssessment(quality, cardIdx) {
+  function _handleAssessment(quality, item) {
     if (!_container) return;
 
     // ═══════════════════════════════════════════════════
     // HARD LOCK — FIRST LINE CHECK
-    // This prevents ANY handler from entering while we
-    // are already processing a rating or rendering.
-    // Without this, a single click could fire N stacked
-    // handlers before _studyLocked was set to true.
     // ═══════════════════════════════════════════════════
     if (_isProcessing || _studyLocked) return;
     _isProcessing = true;
     _studyLocked = true;
     _disableAllStudyButtons(true);
 
-    const deck = _getActiveDeck();
-    if (!deck) {
+    const resolved = _resolveQueueItem(item);
+    const head = _resolveQueueItem(_studyQueue[0]);
+    if (!resolved || !head || resolved.deckId !== head.deckId || resolved.cardIdx !== head.cardIdx) {
       _isProcessing = false;
       _studyLocked = false;
       _disableAllStudyButtons(false);
       return;
     }
 
-    // Guard: make sure the queue still has this card
-    if (_studyQueue.length === 0 || _studyQueue[0] !== cardIdx) {
-      _isProcessing = false;
-      _studyLocked = false;
-      _disableAllStudyButtons(false);
-      return;
-    }
-
-    // Remove the current card from the front of the queue
-    // EXACTLY ONE card is removed per assessment.
-    _studyQueue.shift();
-
-    const card = deck.cards[cardIdx];
+    const deck = resolved.deck;
+    const cardIdx = resolved.cardIdx;
+    const card = resolved.card;
     const isAgain = (quality === QUALITY.AGAIN);
 
-    // Review history: capture the card's state BEFORE rating (new? graduated?) and the answer time
+    // Capture review state & undo snapshot BEFORE mutating
     const wasNew = _isNewCard(card);
     const wasGrad = (card.repetition || 0) >= 1;
     const spentMs = _cardShownAt ? Math.min(Date.now() - _cardShownAt, 120000) : 0;
+
+    _studyUndoStack.push({
+      deckId: deck.id,
+      cardIdx: cardIdx,
+      prevCard: JSON.parse(JSON.stringify(card)),
+      wasAgain: isAgain,
+      quality: quality,
+      spentMs: spentMs,
+      dayKey: _dayKey(),
+      wasNew: wasNew,
+      wasGrad: wasGrad,
+      prevStats: _sessionStats ? Object.assign({}, _sessionStats) : null,
+      prevResults: _sessionResults.slice()
+    });
+    if (_studyUndoStack.length > 30) _studyUndoStack.shift();
+
+    // Remove the current card from the front of the queue
+    _studyQueue.shift();
+
     _recordReview(deck.id, quality, wasNew, wasGrad, spentMs);
 
     // Apply SRS algorithm — use deck-level override if present
@@ -4295,10 +4584,11 @@ const prompt = buildAIPrompt(word, _aiSchema);
       else if (quality === QUALITY.HARD) _sessionStats.hard++;
       else _sessionStats.correct++;
     }
+    _sessionResults.push(isAgain ? 'again' : (quality === QUALITY.HARD ? 'hard' : 'good'));
 
     // If "Again", re-add to the end of the queue for additional practice
     if (isAgain) {
-      _studyQueue.push(cardIdx);
+      _studyQueue.push({ deckId: deck.id, cardIdx: cardIdx });
     }
 
     // Update reviewed count in dashboard
@@ -4307,25 +4597,63 @@ const prompt = buildAIPrompt(word, _aiSchema);
     // Reset flip state BEFORE rendering next card
     _cardFlipped = false;
 
-    // ═══════════════════════════════════════════════════
-    // IMPORTANT: DO NOT unlock _studyLocked or _isProcessing here.
-    // They are unlocked INSIDE _renderStudySession() AFTER the
-    // DOM has been fully rebuilt and events have been re-bound.
-    // Unlocking before render is what caused the ghost-click
-    // avalanche — handlers fired on DOM that wasn't ready yet.
-    // ═══════════════════════════════════════════════════
-
     if (_studyQueue.length === 0) {
-      // Session complete — unlock here since we're not re-rendering study
       _isProcessing = false;
       _studyLocked = false;
       _disableAllStudyButtons(false);
       _renderCompletionScreen();
     } else {
       _renderStudySession();
-      // Scroll to top of card
       _container.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  }
+
+  function _undoLastAssessment() {
+    if (_isProcessing || _studyLocked || _studyUndoStack.length === 0) return;
+    var snap = _studyUndoStack.pop();
+    var targetDeck = _decks.find(function (d) { return d.id === snap.deckId; });
+    if (!targetDeck || !targetDeck.cards[snap.cardIdx]) return;
+
+    targetDeck.cards[snap.cardIdx] = snap.prevCard;
+    if (snap.wasAgain && _studyQueue.length > 0) {
+      var tail = _studyQueue[_studyQueue.length - 1];
+      if (tail && tail.deckId === snap.deckId && tail.cardIdx === snap.cardIdx) {
+        _studyQueue.pop();
+      }
+    }
+    _studyQueue.unshift({ deckId: snap.deckId, cardIdx: snap.cardIdx });
+
+    if (snap.prevStats) _sessionStats = Object.assign({}, snap.prevStats);
+    _sessionResults = snap.prevResults ? snap.prevResults.slice() : [];
+
+    // Reverse today's daily stats entry cleanly
+    var day = _stats && _stats.daily && _stats.daily[snap.dayKey];
+    if (day) {
+      if (day.n > 0) day.n--;
+      if (snap.quality === QUALITY.AGAIN && day.a > 0) day.a--;
+      else if (snap.quality === QUALITY.HARD && day.h > 0) day.h--;
+      else if (snap.quality === QUALITY.GOOD && day.g > 0) day.g--;
+      else if (snap.quality === QUALITY.EASY && day.e > 0) day.e--;
+      day.ms = Math.max(0, (day.ms || 0) - Math.max(0, Math.round(snap.spentMs || 0)));
+      if (snap.wasNew && day.nw > 0) day.nw--;
+      if (snap.wasGrad) {
+        if (day.rv > 0) day.rv--;
+        if (snap.quality === QUALITY.AGAIN && day.rva > 0) day.rva--;
+      }
+      if (day.decks && day.decks[snap.deckId]) {
+        var dd = day.decks[snap.deckId];
+        if (dd.n > 0) dd.n--;
+        if (snap.wasNew && dd.nw > 0) dd.nw--;
+        if (snap.wasGrad && dd.rv > 0) dd.rv--;
+      }
+    }
+
+    _saveDecks();
+    _saveStats();
+    _cardFlipped = false;
+    _mode = 'study';
+    _renderStudySession();
+    _showToast(_('fc', 'undoneToast'));
   }
 
   /* ==========================================================
@@ -4337,6 +4665,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
     const stats = _sessionStats || { reviewed: 0, correct: 0, hard: 0, again: 0 };
     const deck = _getActiveDeck();
+    const isVault = !!_studyVaultMode;
     const total = stats.reviewed;
     let icon, title, subtitle;
 
@@ -4358,9 +4687,19 @@ const prompt = buildAIPrompt(word, _aiSchema);
       subtitle = `${stats.correct} of ${total} correct. Practice makes perfect — keep at it!`;
     }
 
-    const deckDueCount = deck ? _countDueCards(deck) : 0;
-    const deckDueRaw = deck ? _countDueCardsRaw(deck) : 0;
-    const heldBack = Math.max(0, deckDueRaw - deckDueCount);
+    let dueNow = 0, heldBack = 0;
+    if (isVault) {
+      _decks.forEach(function (d) {
+        if ((d.language || 'en') !== _studyVaultMode) return;
+        const dd = _countDueCards(d);
+        const dr = _countDueCardsRaw(d);
+        dueNow += dd;
+        heldBack += Math.max(0, dr - dd);
+      });
+    } else if (deck) {
+      dueNow = _countDueCards(deck);
+      heldBack = Math.max(0, _countDueCardsRaw(deck) - dueNow);
+    }
     const tomorrowCount = _calcForecast(2)[1];
     const secs = Math.round((stats.ms || 0) / 1000);
     const timeLabel = secs >= 60 ? Math.floor(secs / 60) + 'm ' + String(secs % 60).padStart(2, '0') + 's' : secs + 's';
@@ -4391,25 +4730,25 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
         <!-- Next due count -->
         <p style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);margin-top:var(--space-sm);">
-          ${deckDueCount} card${deckDueCount !== 1 ? 's' : ''} due now${deck ? ` in "${_esc(deck.title)}"` : ''}
+          ${dueNow} card${dueNow !== 1 ? 's' : ''} due now${isVault ? ` (${_studyVaultMode.toUpperCase()} ${_esc(_('fc', 'vaultSession'))})` : (deck ? ` in "${_esc(deck.title)}"` : '')}
           ${heldBack > 0 ? ` · +${heldBack} ${_esc(_('fc', 'heldBack'))}` : ''}
           ${total > 0 ? ` · ${_esc(_('fc', 'timeSpentLabel'))} ${timeLabel}` : ''}
           · ${tomorrowCount} ${_esc(_('fc', 'dueTomorrowLabel'))}
         </p>
 
-        <div style="display:flex;gap:var(--space-md);margin-top:var(--space-lg);">
+        <div style="display:flex;gap:var(--space-md);margin-top:var(--space-lg);flex-wrap:wrap;justify-content:center;">
           <button class="btn btn-primary" id="btn-back-to-library">
             ⬅ Back to Decks
           </button>
-          ${deckDueCount > 0 ? `
+          ${dueNow > 0 ? `
           <button class="srs-btn-study" id="btn-study-again">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
               <polygon points="4,2 14,9 4,16"/>
             </svg>
-            Keep Studying
+            ${isVault ? _esc(_('fc', 'keepStudyingVault')) : 'Keep Studying'}
           </button>
           ` : ''}
-          ${deckDueCount === 0 && heldBack > 0 ? `
+          ${dueNow === 0 && heldBack > 0 ? `
           <button class="srs-btn-study" id="btn-study-extra">
             ${_esc(_('fc', 'studyMoreBtn'))} (${heldBack})
           </button>
@@ -4420,18 +4759,25 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
     // Bind events
     const btnExtra = _container.querySelector('#btn-study-extra');
-    if (btnExtra) btnExtra.addEventListener('click', () => { _startStudySession(true); });
+    if (btnExtra) btnExtra.addEventListener('click', () => {
+      if (isVault) _startVaultStudySession(_studyVaultMode, true);
+      else _startStudySession(true);
+    });
     const btnDash = _container.querySelector('#btn-back-to-library');
     if (btnDash) btnDash.addEventListener('click', () => {
       _mode = 'library';
       _activeDeckId = null;
+      _studyVaultMode = null;
+      _studyUndoStack = [];
+      _sessionResults = [];
       _sessionStats = null;
       _renderApp();
     });
 
     const btnAgain = _container.querySelector('#btn-study-again');
     if (btnAgain) btnAgain.addEventListener('click', () => {
-      _startStudySession();
+      if (isVault) _startVaultStudySession(_studyVaultMode);
+      else _startStudySession();
     });
   }
 
@@ -4439,6 +4785,147 @@ const prompt = buildAIPrompt(word, _aiSchema);
      STATE 3 — BROWSE MODE (Deck-specific Browse & Edit)
      Shows cards from the active deck only.
      ========================================================== */
+
+  function _getFilteredCardIndices(deck) {
+    var cards = (deck && deck.cards) || [];
+    var q = (_browseQuery || '').trim().toLowerCase();
+    var f = _browseFilter || 'all';
+    var now = Date.now();
+    var out = [];
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      if (!c) continue;
+      var st = _cardState(c);
+      if (f === 'due' && !((c.nextReviewDate || 0) <= now)) continue;
+      else if (f === 'struggling' && st !== 'struggling') continue;
+      else if (f === 'new' && st !== 'new') continue;
+      else if (f === 'learning' && st !== 'learning') continue;
+      else if (f === 'mature' && st !== 'mature') continue;
+      else if (f === 'image' && !(c.imageUrl && String(c.imageUrl).trim())) continue;
+
+      if (q) {
+        var hay = [
+          c.term || '',
+          c.vietnamese || '',
+          c.phonetic || '',
+          Array.isArray(c.describe) ? c.describe.join(' ') : '',
+          Array.isArray(c.note) ? c.note.join(' ') : ''
+        ].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) continue;
+      }
+      out.push(i);
+    }
+    return out;
+  }
+
+  function _browseListRowsHtml(cards, filtered, curRealIdx) {
+    if (!filtered.length) {
+      return '<div class="fc-browse-empty">' + _esc(_('fc', 'noMatchingCards')) + '</div>';
+    }
+    return filtered.map(function (idx) {
+      var c = cards[idx];
+      var st = _cardState(c);
+      var dueTxt = _formatDueDate(c.nextReviewDate || 0);
+      var active = idx === curRealIdx ? ' is-active' : '';
+      return '<button type="button" class="fc-browse-row' + active + '" data-card-index="' + idx + '">' +
+        '<span class="fc-browse-dot" data-state="' + st + '" aria-hidden="true"></span>' +
+        '<span class="fc-browse-row-main">' +
+          '<strong class="fc-browse-row-term">' + _esc(c.term) + '</strong>' +
+          '<span class="fc-browse-row-sub">' + _esc(c.vietnamese || c.phonetic || '') + '</span>' +
+        '</span>' +
+        '<span class="fc-browse-row-due">' + _esc(dueTxt) + '</span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function _browseCardStageHtml(card, filtered, realIdx, withDots) {
+    if (!card) {
+      return '<div class="fc-browse-empty">' + _esc(_('fc', 'noMatchingCards')) + '</div>';
+    }
+    var pos = filtered.indexOf(realIdx);
+    if (pos < 0) pos = 0;
+    var dueLabel = _formatDueDate(card.nextReviewDate || 0);
+    var intervalLabel = _formatInterval(card.interval || 0);
+    var easeLabel = (card.easeFactor || 2.5).toFixed(1);
+    var lapsesLabel = String(card.lapses || 0);
+
+    return `
+      <div class="card-stage" id="card-stage">
+        <div class="card-3d" id="card-3d">
+          <!-- ============ FRONT FACE ============ -->
+          <div class="card-face card-front card-state-${_cardState(card)}">
+            ${_stateBadge(_cardState(card))}
+            ${_frontImage(card)}
+            <span class="${_termClass(card.term)}">${_esc(card.term)}</span>
+            ${card.type ? `<span class="card-pos">${_esc(card.type)}</span>` : ''}
+            ${card.phonetic ? `<span class="card-phonetic-front">${_esc(card.phonetic)}</span>` : ''}
+            ${_phoneticToggle(card)}
+            <span class="card-hint">Click to flip</span>
+          </div>
+
+          <!-- ============ BACK FACE ============ -->
+          <div class="card-face card-back card-state-${_cardState(card)}">
+            <div class="card-back-scroll">
+              <div class="card-back-header">
+                <div class="card-back-header-left">
+                  <span class="card-back-word">${_esc(card.term)}</span>
+                  ${card.type ? `<span class="card-pos card-pos-back">${_esc(card.type)}</span>` : ''}
+                </div>
+                <button class="card-flip-back-btn" title="Flip back" aria-label="Flip card back">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M3 8h10M7 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+              </div>
+
+              ${_renderCardBackContent(card, true)}
+
+              <div class="srs-info-footer">
+                <div class="srs-info-item">
+                  <span class="srs-info-item-label">Due</span>
+                  <span class="srs-info-item-value">${dueLabel}</span>
+                </div>
+                <div class="srs-info-item">
+                  <span class="srs-info-item-label">Interval</span>
+                  <span class="srs-info-item-value">${intervalLabel}</span>
+                </div>
+                <div class="srs-info-item">
+                  <span class="srs-info-item-label">Ease</span>
+                  <span class="srs-info-item-value">${easeLabel}×</span>
+                </div>
+                <div class="srs-info-item">
+                  <span class="srs-info-item-label">Lapses</span>
+                  <span class="srs-info-item-value">${lapsesLabel}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="deck-nav fc-browse-nav">
+        <button class="deck-btn" id="btn-prev" ${pos <= 0 ? 'disabled' : ''}>◀</button>
+        <span class="deck-counter">${pos + 1} / ${filtered.length}</span>
+        <button class="deck-btn" id="btn-next" ${pos >= filtered.length - 1 ? 'disabled' : ''}>▶</button>
+      </div>
+
+      ${withDots && filtered.length <= 28 ? `
+      <div class="deck-dots" id="deck-dots">
+        ${filtered.map(function (realI) {
+          return '<span class="deck-dot' + (realI === realIdx ? ' active' : '') + '" data-index="' + realI + '"></span>';
+        }).join('')}
+      </div>` : ''}
+
+      <div class="btn-group fc-browse-card-actions">
+        <button class="btn btn-danger" id="btn-delete-card">
+          🗑 Delete Card
+        </button>
+        <button class="btn btn-edit-card" id="btn-edit-card">
+          ✏️ Edit Card
+        </button>
+      </div>
+    `;
+  }
 
   function _renderBrowseMode() {
     if (!_container) return;
@@ -4487,35 +4974,49 @@ const prompt = buildAIPrompt(word, _aiSchema);
       return;
     }
 
-    const card = cards[_currentIndex];
-    if (!card) {
-      _currentIndex = 0;
-      _renderBrowseMode();
-      return;
+    var filtered = _getFilteredCardIndices(deck);
+    if (filtered.length > 0 && filtered.indexOf(_currentIndex) === -1) {
+      _currentIndex = filtered[0];
     }
+    if (_currentIndex >= cards.length || _currentIndex < 0) {
+      _currentIndex = filtered.length > 0 ? filtered[0] : 0;
+    }
+    const activeCard = filtered.length > 0 ? cards[_currentIndex] : null;
 
-    const hasIdioms       = card.idioms && card.idioms.length > 0;
-    const hasCollocations  = card.collocations && card.collocations.length > 0;
-    const hasSynonyms     = card.synonyms && card.synonyms.length > 0;
-    const hasWordFamily   = card.word_family && Object.keys(card.word_family).length > 0;
-    const hasNotes        = card.note && card.note.length > 0;
-
-    // SRS info for this card
-    const dueLabel = _formatDueDate(card.nextReviewDate || 0);
-    const intervalLabel = _formatInterval(card.interval || 0);
-    const easeLabel = (card.easeFactor || 2.5).toFixed(1);
-    const lapsesLabel = String(card.lapses || 0);
+    var now = Date.now();
+    var counts = {
+      all: cards.length,
+      due: cards.filter(function (c) { return (c.nextReviewDate || 0) <= now; }).length,
+      struggling: cards.filter(function (c) { return _cardState(c) === 'struggling'; }).length,
+      new: cards.filter(function (c) { return _cardState(c) === 'new'; }).length,
+      learning: cards.filter(function (c) { return _cardState(c) === 'learning'; }).length,
+      mature: cards.filter(function (c) { return _cardState(c) === 'mature'; }).length,
+      image: cards.filter(function (c) { return !!(c.imageUrl && String(c.imageUrl).trim()); }).length
+    };
+    var filters = [
+      ['all', _('fc', 'filterAll')],
+      ['due', _('fc', 'filterDue')],
+      ['struggling', _('fc', 'filterStruggling')],
+      ['new', _('fc', 'stateNew')],
+      ['learning', _('fc', 'stateLearning')],
+      ['mature', _('fc', 'stateMature')],
+      ['image', _('fc', 'filterImage')]
+    ];
 
     _container.innerHTML = `
-      <div class="tab-content flashcard-app">
+      <div class="tab-content flashcard-app fc-studio-browse" style="align-items:stretch;">
         <!-- Header row -->
-        <div class="flashcard-header">
-          <button class="btn btn-ghost" id="btn-back-to-library" style="padding:6px 14px;">⬅ Back to Decks</button>
-          <div style="text-align:center;">
+        <div class="flashcard-header fc-browse-header" style="max-width:100%;">
+          <button class="btn btn-ghost" id="btn-back-to-library" style="padding:6px 14px;">⬅ ${_esc(_('fc', 'backShort'))}</button>
+          <div class="fc-browse-title-wrap">
             <h2 class="section-header" style="margin-bottom:2px;">${_esc(deck.title)}</h2>
-            <span style="font-family:var(--font-mono);font-size:0.6rem;color:var(--text-muted);">${cards.length} card${cards.length !== 1 ? 's' : ''}</span>
+            <span class="fc-browse-count">${cards.length} card${cards.length !== 1 ? 's' : ''} · ${counts.due} ${_esc(_('fc', 'cardsDue'))}</span>
           </div>
-          <div class="btn-group">
+          <div class="btn-group fc-browse-top-actions">
+            <div class="fc-view-seg" role="group" aria-label="View mode">
+              <button type="button" class="fc-view-btn${_browseView === 'split' ? ' is-active' : ''}" data-browse-view="split">${_esc(_('fc', 'browseSplit'))}</button>
+              <button type="button" class="fc-view-btn${_browseView === 'carousel' ? ' is-active' : ''}" data-browse-view="carousel">${_esc(_('fc', 'browseCarousel'))}</button>
+            </div>
             <button class="btn btn-primary btn-sm" id="btn-add-card-ai">✨ AI Generate</button>
             <button class="btn btn-manual-add btn-sm" id="btn-add-card-manual">✍️ Manual Add</button>
             <button class="hub-flashcard-ai-settings-btn" id="btn-ai-settings" title="Advanced AI Settings" aria-label="Advanced AI Settings">
@@ -4527,86 +5028,36 @@ const prompt = buildAIPrompt(word, _aiSchema);
           </div>
         </div>
 
-        <!-- 3D Card -->
-        <div class="card-stage" id="card-stage">
-          <div class="card-3d" id="card-3d">
-            <!-- ============ FRONT FACE ============ -->
-            <div class="card-face card-front card-state-${_cardState(card)}">
-              ${_stateBadge(_cardState(card))}
-              ${_frontImage(card)}
-              <span class="${_termClass(card.term)}">${_esc(card.term)}</span>
-              ${card.type ? `<span class="card-pos">${_esc(card.type)}</span>` : ''}
-              ${card.phonetic ? `<span class="card-phonetic-front">${_esc(card.phonetic)}</span>` : ''}
-              ${_phoneticToggle(card)}
-              <span class="card-hint">Click to flip</span>
+        <!-- Search & Filter Toolbar -->
+        <div class="fc-browse-toolbar glass-card">
+          <div class="fc-search-wrap fc-browse-search-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" id="fc-browse-search" class="fc-search-input" value="${_esc(_browseQuery)}" placeholder="${_esc(_('fc', 'searchCards'))}" autocomplete="off">
+            <button type="button" class="fc-search-clear" id="fc-browse-search-clear" ${_browseQuery ? '' : 'hidden'} aria-label="Clear">×</button>
+          </div>
+          <div class="fc-browse-filters">
+            ${filters.map(function (f) {
+              var id = f[0], lbl = f[1];
+              return '<button type="button" class="fc-filter-pill' + (_browseFilter === id ? ' is-active' : '') + '" data-bfilter="' + id + '">' +
+                _esc(lbl) + ' <span>' + counts[id] + '</span></button>';
+            }).join('')}
+          </div>
+        </div>
+
+        ${_browseView === 'split' ? `
+          <div class="fc-browse-split">
+            <div class="fc-browse-list glass-card" id="fc-browse-list">
+              ${_browseListRowsHtml(cards, filtered, _currentIndex)}
             </div>
-
-            <!-- ============ BACK FACE ============ -->
-            <div class="card-face card-back card-state-${_cardState(card)}">
-              <div class="card-back-scroll">
-                <!-- Header: word + type + flip-back button -->
-                <div class="card-back-header">
-                  <div class="card-back-header-left">
-                    <span class="card-back-word">${_esc(card.term)}</span>
-                    ${card.type ? `<span class="card-pos card-pos-back">${_esc(card.type)}</span>` : ''}
-                  </div>
-                  <button class="card-flip-back-btn" title="Flip back" aria-label="Flip card back">
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                      <path d="M3 8h10M7 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                  </button>
-                </div>
-
-                ${_renderCardBackContent(card, true)}
-
-                <!-- SRS Info Footer -->
-                <div class="srs-info-footer">
-                  <div class="srs-info-item">
-                    <span class="srs-info-item-label">Due</span>
-                    <span class="srs-info-item-value">${dueLabel}</span>
-                  </div>
-                  <div class="srs-info-item">
-                    <span class="srs-info-item-label">Interval</span>
-                    <span class="srs-info-item-value">${intervalLabel}</span>
-                  </div>
-                  <div class="srs-info-item">
-                    <span class="srs-info-item-label">Ease</span>
-                    <span class="srs-info-item-value">${easeLabel}×</span>
-                  </div>
-                  <div class="srs-info-item">
-                    <span class="srs-info-item-label">Lapses</span>
-                    <span class="srs-info-item-value">${lapsesLabel}</span>
-                  </div>
-                </div>
-
-              </div><!-- /card-back-scroll -->
-            </div><!-- /card-back -->
-          </div><!-- /card-3d -->
-        </div><!-- /card-stage -->
-
-        <!-- Deck navigation -->
-        <div class="deck-nav">
-          <button class="deck-btn" id="btn-prev" ${_currentIndex === 0 ? 'disabled' : ''}>◀</button>
-          <span class="deck-counter">${_currentIndex + 1} / ${cards.length}</span>
-          <button class="deck-btn" id="btn-next" ${_currentIndex >= cards.length - 1 ? 'disabled' : ''}>▶</button>
-        </div>
-
-        <!-- Dot indicators -->
-        <div class="deck-dots" id="deck-dots">
-          ${cards.map((_, i) => `
-            <span class="deck-dot${i === _currentIndex ? ' active' : ''}" data-index="${i}"></span>
-          `).join('')}
-        </div>
-
-        <!-- Delete + Edit buttons -->
-        <div class="btn-group" style="margin-top:var(--space-md);">
-          <button class="btn btn-danger" id="btn-delete-card">
-            🗑 Delete Card
-          </button>
-          <button class="btn btn-edit-card" id="btn-edit-card">
-            ✏️ Edit Card
-          </button>
-        </div>
+            <div class="fc-browse-inspector" id="fc-browse-inspector">
+              ${_browseCardStageHtml(activeCard, filtered, _currentIndex, false)}
+            </div>
+          </div>
+        ` : `
+          <div class="fc-browse-carousel" id="fc-browse-inspector">
+            ${_browseCardStageHtml(activeCard, filtered, _currentIndex, true)}
+          </div>
+        `}
       </div>
     `;
 
@@ -4620,138 +5071,74 @@ const prompt = buildAIPrompt(word, _aiSchema);
   function _bindBrowseEvents() {
     if (!_container) return;
 
+    const deck = _getActiveDeck();
     const cards = _getActiveCards();
+    const deckLang = (deck && deck.language) || 'en';
 
-    // Back to library
-    const btnBack = _container.querySelector('#btn-back-to-library');
-    if (btnBack) btnBack.addEventListener('click', () => {
-      _mode = 'library';
-      _activeDeckId = null;
-      _currentIndex = 0;
-      _renderApp();
-    });
+    const _bindInspectorControls = () => {
+      const insp = _container.querySelector('#fc-browse-inspector');
+      if (!insp) return;
+      const filtered = _getFilteredCardIndices(deck);
 
-    // Card flip
-    const card3d = _container.querySelector('#card-3d');
-    if (card3d) {
-      card3d.addEventListener('click', () => {
-        card3d.classList.toggle('flipped');
-      });
-    }
-
-    // Flip-back button
-    const flipBackBtn = _container.querySelector('.card-flip-back-btn');
-    if (flipBackBtn) {
-      flipBackBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const c = _container.querySelector('#card-3d');
-        if (c) c.classList.remove('flipped');
-      });
-    }
-
-    // Prevent scroll-container clicks from flipping
-    const scrollArea = _container.querySelector('.card-back-scroll');
-    if (scrollArea) {
-      scrollArea.addEventListener('click', (e) => {
-        e.stopPropagation();
-      });
-    }
-
-    // Add card buttons (AI + Manual + AI Settings)
-    const btnAddAi = _container.querySelector('#btn-add-card-ai');
-    if (btnAddAi) btnAddAi.addEventListener('click', _showAddForm);
-    const btnAddManual = _container.querySelector('#btn-add-card-manual');
-    if (btnAddManual) btnAddManual.addEventListener('click', () => _showCardEditorModal(null));
-    const btnAiSettings = _container.querySelector('#btn-ai-settings, #btn-ai-settings-empty');
-    if (btnAiSettings) btnAiSettings.addEventListener('click', _showAISettingsModal);
-
-    // Prev / Next
-    const btnPrev = _container.querySelector('#btn-prev');
-    const btnNext = _container.querySelector('#btn-next');
-    if (btnPrev) btnPrev.addEventListener('click', () => {
-      if (_currentIndex > 0) { _currentIndex--; _renderBrowseMode(); }
-    });
-    if (btnNext) btnNext.addEventListener('click', () => {
-      if (_currentIndex < cards.length - 1) { _currentIndex++; _renderBrowseMode(); }
-    });
-
-    // Keyboard nav — clean up any previous listener to prevent accumulation
-    if (window._hubFlashcardBrowseKeyHandler) {
-      document.removeEventListener('keydown', window._hubFlashcardBrowseKeyHandler);
-      delete window._hubFlashcardBrowseKeyHandler;
-    }
-    const keyHandler = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-
-      if (e.key === 'ArrowLeft' && _currentIndex > 0) {
-        _currentIndex--;
-        _renderBrowseMode();
-        _incrementReviewed();
-      } else if (e.key === 'ArrowRight' && _currentIndex < cards.length - 1) {
-        _currentIndex++;
-        _renderBrowseMode();
-        _incrementReviewed();
-      } else if (e.key === ' ' || e.key === 'Spacebar') {
-        e.preventDefault();
-        const c = _container.querySelector('#card-3d');
-        if (c) c.classList.toggle('flipped');
+      const card3d = insp.querySelector('#card-3d');
+      if (card3d) {
+        card3d.addEventListener('click', () => {
+          card3d.classList.toggle('flipped');
+        });
       }
-    };
-    document.addEventListener('keydown', keyHandler);
-    window._hubFlashcardBrowseKeyHandler = keyHandler;
 
-    // ── Dot indicators (click to jump, delegated on _container) ──
-    // CRITICAL: clean up the previous delegated click handler BEFORE
-    // attaching a new one. _renderBrowseMode() calls itself recursively
-    // on arrow-key nav, so without cleanup each re-render stacks another
-    // handler and a single dot click fires N times.
-    if (window._hubFlashcardBrowseClickHandler) {
-      _container.removeEventListener('click', window._hubFlashcardBrowseClickHandler);
-      delete window._hubFlashcardBrowseClickHandler;
-    }
-    const browseClickHandler = function (e) {
-      var dot = e.target.closest('.deck-dot');
-      if (!dot) return;
-      _currentIndex = parseInt(dot.dataset.index, 10);
-      _renderBrowseMode();
-    };
-    _container.addEventListener('click', browseClickHandler);
-    window._hubFlashcardBrowseClickHandler = browseClickHandler;
+      const flipBackBtn = insp.querySelector('.card-flip-back-btn');
+      if (flipBackBtn) {
+        flipBackBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const c = insp.querySelector('#card-3d');
+          if (c) c.classList.remove('flipped');
+        });
+      }
 
-    // Delete card
-    const btnDelete = _container.querySelector('#btn-delete-card');
-    if (btnDelete) btnDelete.addEventListener('click', () => {
-      if (confirm(`Delete "${cards[_currentIndex].term}"?`)) {
-        const deck = _getActiveDeck();
-        if (!deck) return;
-        deck.cards.splice(_currentIndex, 1);
-        _saveDecks();
-        if (_currentIndex >= deck.cards.length) _currentIndex = Math.max(0, deck.cards.length - 1);
-        if (deck.cards.length === 0) {
-          // Deck is now empty — stay in browse mode to show empty state
-          _renderBrowseMode();
-        } else {
-          _renderApp();
+      const scrollArea = insp.querySelector('.card-back-scroll');
+      if (scrollArea) {
+        scrollArea.addEventListener('click', (e) => {
+          e.stopPropagation();
+        });
+      }
+
+      const btnPrev = insp.querySelector('#btn-prev');
+      const btnNext = insp.querySelector('#btn-next');
+      if (btnPrev) btnPrev.addEventListener('click', () => {
+        var pos = filtered.indexOf(_currentIndex);
+        if (pos > 0) { _currentIndex = filtered[pos - 1]; _refreshSplitOrFull(); }
+      });
+      if (btnNext) btnNext.addEventListener('click', () => {
+        var pos = filtered.indexOf(_currentIndex);
+        if (pos >= 0 && pos < filtered.length - 1) { _currentIndex = filtered[pos + 1]; _refreshSplitOrFull(); }
+      });
+
+      const btnDelete = insp.querySelector('#btn-delete-card');
+      if (btnDelete) btnDelete.addEventListener('click', () => {
+        if (!cards[_currentIndex]) return;
+        if (confirm(`Delete "${cards[_currentIndex].term}"?`)) {
+          if (!deck) return;
+          deck.cards.splice(_currentIndex, 1);
+          _saveDecks();
+          if (_currentIndex >= deck.cards.length) _currentIndex = Math.max(0, deck.cards.length - 1);
+          if (deck.cards.length === 0) _renderBrowseMode();
+          else _renderApp();
         }
-      }
-    });
+      });
 
-    // Edit card
-    const btnEdit = _container.querySelector('#btn-edit-card');
-    if (btnEdit) btnEdit.addEventListener('click', () => {
-      _showCardEditorModal(cards[_currentIndex]);
-    });
+      const btnEdit = insp.querySelector('#btn-edit-card');
+      if (btnEdit) btnEdit.addEventListener('click', () => {
+        if (cards[_currentIndex]) _showCardEditorModal(cards[_currentIndex]);
+      });
 
-    // Speaker buttons (TTS) — event delegation
-    if (_container) {
-      _container.querySelectorAll('.hub-flashcard-speaker-btn').forEach(function (btn) {
+      insp.querySelectorAll('.hub-flashcard-speaker-btn').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
           e.stopPropagation();
           var term = btn.dataset.speakerTerm;
           if (term) {
             btn.classList.add('speaking');
-            playPronunciation(term);
-            // Remove speaking class when speech ends
+            playPronunciation(term, deckLang);
             var removeSpeaking = function () { btn.classList.remove('speaking'); };
             if (window.speechSynthesis) {
               var cleanup = function () {
@@ -4767,7 +5154,139 @@ const prompt = buildAIPrompt(word, _aiSchema);
           }
         });
       });
+    };
+
+    const _refreshSplitOrFull = () => {
+      if (_browseView === 'split') {
+        const listEl = _container.querySelector('#fc-browse-list');
+        const inspEl = _container.querySelector('#fc-browse-inspector');
+        if (listEl && inspEl) {
+          const filtered = _getFilteredCardIndices(deck);
+          if (filtered.length > 0 && filtered.indexOf(_currentIndex) === -1) {
+            _currentIndex = filtered[0];
+          }
+          const activeCard = filtered.length > 0 ? cards[_currentIndex] : null;
+          listEl.innerHTML = _browseListRowsHtml(cards, filtered, _currentIndex);
+          inspEl.innerHTML = _browseCardStageHtml(activeCard, filtered, _currentIndex, false);
+          _bindInspectorControls();
+          return;
+        }
+      }
+      _renderBrowseMode();
+    };
+
+    _bindInspectorControls();
+
+    // Back to library
+    const btnBack = _container.querySelector('#btn-back-to-library');
+    if (btnBack) btnBack.addEventListener('click', () => {
+      _mode = 'library';
+      _activeDeckId = null;
+      _currentIndex = 0;
+      _browseQuery = '';
+      _browseFilter = 'all';
+      _renderApp();
+    });
+
+    // View mode toggle (Split vs Carousel)
+    _container.querySelectorAll('[data-browse-view]').forEach(function (vb) {
+      vb.addEventListener('click', function () {
+        var nextView = vb.getAttribute('data-browse-view');
+        if (nextView && nextView !== _browseView) {
+          _browseView = nextView;
+          _renderBrowseMode();
+        }
+      });
+    });
+
+    // Search input (keeps focus cleanly while updating list + inspector)
+    const searchInp = _container.querySelector('#fc-browse-search');
+    const searchClr = _container.querySelector('#fc-browse-search-clear');
+    if (searchInp) {
+      searchInp.addEventListener('input', () => {
+        _browseQuery = searchInp.value;
+        if (searchClr) searchClr.hidden = !_browseQuery;
+        _refreshSplitOrFull();
+      });
     }
+    if (searchClr) {
+      searchClr.addEventListener('click', () => {
+        _browseQuery = '';
+        if (searchInp) { searchInp.value = ''; searchInp.focus(); }
+        searchClr.hidden = true;
+        _refreshSplitOrFull();
+      });
+    }
+
+    // Filter pills
+    _container.querySelectorAll('[data-bfilter]').forEach(function (fp) {
+      fp.addEventListener('click', function () {
+        _browseFilter = fp.getAttribute('data-bfilter') || 'all';
+        _container.querySelectorAll('[data-bfilter]').forEach(function (x) {
+          x.classList.toggle('is-active', x === fp);
+        });
+        _refreshSplitOrFull();
+      });
+    });
+
+    // Add card buttons (AI + Manual + AI Settings)
+    const btnAddAi = _container.querySelector('#btn-add-card-ai');
+    if (btnAddAi) btnAddAi.addEventListener('click', _showAddForm);
+    const btnAddManual = _container.querySelector('#btn-add-card-manual');
+    if (btnAddManual) btnAddManual.addEventListener('click', () => _showCardEditorModal(null));
+    const btnAiSettings = _container.querySelector('#btn-ai-settings, #btn-ai-settings-empty');
+    if (btnAiSettings) btnAiSettings.addEventListener('click', _showAISettingsModal);
+
+    // Keyboard nav — clean up any previous listener to prevent accumulation
+    if (window._hubFlashcardBrowseKeyHandler) {
+      document.removeEventListener('keydown', window._hubFlashcardBrowseKeyHandler);
+      delete window._hubFlashcardBrowseKeyHandler;
+    }
+    const keyHandler = (e) => {
+      if (document.getElementById('card-editor-overlay') || document.getElementById('generate-overlay')) return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      const filtered = _getFilteredCardIndices(deck);
+      const pos = filtered.indexOf(_currentIndex);
+
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowUp') && pos > 0) {
+        if (e.key === 'ArrowUp') e.preventDefault();
+        _currentIndex = filtered[pos - 1];
+        _refreshSplitOrFull();
+        _incrementReviewed();
+      } else if ((e.key === 'ArrowRight' || e.key === 'ArrowDown') && pos >= 0 && pos < filtered.length - 1) {
+        if (e.key === 'ArrowDown') e.preventDefault();
+        _currentIndex = filtered[pos + 1];
+        _refreshSplitOrFull();
+        _incrementReviewed();
+      } else if (e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        const c = _container.querySelector('#card-3d');
+        if (c) c.classList.toggle('flipped');
+      }
+    };
+    document.addEventListener('keydown', keyHandler);
+    window._hubFlashcardBrowseKeyHandler = keyHandler;
+
+    // ── Delegated click handler on _container for dot jumps & split-list rows ──
+    if (window._hubFlashcardBrowseClickHandler) {
+      _container.removeEventListener('click', window._hubFlashcardBrowseClickHandler);
+      delete window._hubFlashcardBrowseClickHandler;
+    }
+    const browseClickHandler = function (e) {
+      var row = e.target.closest('.fc-browse-row');
+      if (row) {
+        _currentIndex = parseInt(row.dataset.cardIndex, 10);
+        _refreshSplitOrFull();
+        return;
+      }
+      var dot = e.target.closest('.deck-dot');
+      if (dot) {
+        _currentIndex = parseInt(dot.dataset.index, 10);
+        _renderBrowseMode();
+      }
+    };
+    _container.addEventListener('click', browseClickHandler);
+    window._hubFlashcardBrowseClickHandler = browseClickHandler;
   }
 
   /* ==========================================================
@@ -5057,7 +5576,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
      @param {Object|null} card — null for manual add; card object for edit
      ========================================================== */
 
-  function _showCardEditorModal(card, isPrefill) {
+  function _showCardEditorModal(card, isPrefill, editTarget) {
     // Prevent multiple overlays
     if (document.getElementById('card-editor-overlay')) return;
 
@@ -5182,12 +5701,12 @@ const prompt = buildAIPrompt(word, _aiSchema);
     // --- Save button ---
     const cardToSave = isPrefill ? null : card;
     overlay.querySelector('#btn-save-card')
-      .addEventListener('click', () => _handleSaveCard(overlay, cardToSave));
+      .addEventListener('click', () => _handleSaveCard(overlay, cardToSave, editTarget));
 
     // --- Ctrl+Enter to save ---
     overlay.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        _handleSaveCard(overlay, cardToSave);
+        _handleSaveCard(overlay, cardToSave, editTarget);
       }
     });
 
@@ -5315,7 +5834,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
     if (overlay) overlay.remove();
   }
 
-  function _handleSaveCard(overlay, existingCard) {
+  function _handleSaveCard(overlay, existingCard, editTarget) {
     const isEdit = !!existingCard;
 
     // --- Read form values ---
@@ -5362,12 +5881,21 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
     if (isEdit) {
       // --- Edit mode: preserve SRS progress ---
-      const deck = _getActiveDeck();
-      if (!deck) { _closeCardEditorModal(); return; }
-      deck.cards[_currentIndex] = {
-        ...existingCard,
-        ...cardFields
-      };
+      if (editTarget && editTarget.deckId) {
+        const targetDeck = _decks.find(function (d) { return d.id === editTarget.deckId; });
+        if (!targetDeck || !targetDeck.cards[editTarget.cardIdx]) { _closeCardEditorModal(); return; }
+        targetDeck.cards[editTarget.cardIdx] = {
+          ...existingCard,
+          ...cardFields
+        };
+      } else {
+        const deck = _getActiveDeck();
+        if (!deck) { _closeCardEditorModal(); return; }
+        deck.cards[_currentIndex] = {
+          ...existingCard,
+          ...cardFields
+        };
+      }
     } else {
       // --- Manual Add mode: new card with SRS defaults ---
       const deck = _getActiveDeck();
@@ -5403,7 +5931,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
    * Uses the user's saved voiceSpeed setting and selects a
    * native en-US voice if available.
    */
-  function playPronunciation(word) {
+  function playPronunciation(word, lang) {
     if (!window.speechSynthesis) {
       console.warn('[Flashcard] SpeechSynthesis not supported.');
       return;
@@ -5412,30 +5940,27 @@ const prompt = buildAIPrompt(word, _aiSchema);
     // Cancel any in-progress speech to avoid overlap
     window.speechSynthesis.cancel();
 
+    const isZh = lang === 'zh' || CJK_RE.test(String(word || ''));
     var utterance = new SpeechSynthesisUtterance(word);
-    utterance.lang = 'en-US';
+    utterance.lang = isZh ? 'zh-CN' : 'en-US';
     utterance.rate = _voiceSpeed;
 
-    // Attempt to select a native en-US voice.
-    // Chrome loads voices asynchronously; getVoices() may be empty
-    // on first call. We try once synchronously, then fall back to
-    // the voiceschanged event or a delayed retry.
     var voices = window.speechSynthesis.getVoices();
     if (voices.length === 0) {
       try {
-        // Some browsers return empty until the first speak() call
         window.speechSynthesis.speak(utterance);
         window.speechSynthesis.cancel();
         voices = window.speechSynthesis.getVoices();
       } catch (_) {}
     }
 
-    var enUsVoice = voices.find(function (v) {
-      return v.lang === 'en-US' || v.lang.startsWith('en-US');
+    var preferredPrefix = isZh ? 'zh' : 'en-US';
+    var matchedVoice = voices.find(function (v) {
+      return v.lang === utterance.lang || v.lang.toLowerCase().startsWith(preferredPrefix.toLowerCase());
     });
 
-    if (enUsVoice) {
-      utterance.voice = enUsVoice;
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
     }
 
     window.speechSynthesis.speak(utterance);
