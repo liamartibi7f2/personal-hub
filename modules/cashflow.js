@@ -1230,6 +1230,16 @@ const cashflowModule = (function () {
     } catch (_) {}
   }
 
+  /** Persist trực tiếp cho meta (dùng khi import để đảm bảo lưu xong trước khi xong). */
+  async function _persistMeta() {
+    if (_cfApplyingRemote) return;
+    try {
+      if (typeof HubDB !== 'undefined' && typeof HubDB.saveCashFlowMeta === 'function') {
+        await HubDB.saveCashFlowMeta(_cashFlowMeta);
+      }
+    } catch (_) {}
+  }
+
   /** Debounced persist for meta (netWorthOffset, savingsBalance, initBank, initCash).
    *  Meta writes are lightweight — no offline guard needed. */
   function _debouncedPersistMeta() {
@@ -1378,6 +1388,10 @@ const cashflowModule = (function () {
     return _walletIcon(from) + ' ' + _walletLabel(from) + ' → ' + _walletIcon(to) + ' ' + _walletLabel(to);
   }
   function _transferRouteText(tx) { return _transferRouteLabel(tx.from, tx.to); }
+  /** Gỡ hậu tố tuyến ví " [Ví A → Ví B]" được gắn khi xuất Excel để tránh lặp khi nhập/xuất nhiều lần */
+  function _stripTransferRouteSuffix(s) {
+    return String(s || '').replace(/(?:\s*\[[^\[\]]{1,48}\s*→\s*[^\[\]]{1,48}\])+$/, '').trim();
+  }
 
   /** Nhãn rõ nghĩa cho "chân" cũ (nhãn cũ của chân thu bị đọc ngược thành "Rút từ tiết kiệm") */
   function _legacyLegLabel(tx) {
@@ -1462,66 +1476,108 @@ const cashflowModule = (function () {
    */
   function _migrateSavingsLegs() {
     if (!_data || !Array.isArray(_data.transactions)) return 0;
-    var wallets = [], pools = [];
+    var legs = [];
     _data.transactions.forEach(function (tx) {
       if (!_isLegacySavingsLeg(tx)) return;
       if (!tx.id) tx.id = _uid();
-      (tx.source === 'savings' ? pools : wallets).push(tx);
+      legs.push(tx);
     });
-    if (!wallets.length || !pools.length) return 0;
+    if (!legs.length) return 0;
 
-    function key(tx) { return (Number(tx.amount) || 0) + '|' + tx.year + '|' + tx.month + '|' + tx.day; }
-    var poolsByKey = {};
-    pools.forEach(function (p) { (poolsByKey[key(p)] = poolsByKey[key(p)] || []).push(p); });
+    var used = {}, idMap = {}, created = [], legacyPairs = [];
 
-    var used = {}, pairs = [];
-    wallets.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); }).forEach(function (w) {
-      if (!(Number(w.amount) > 0)) return;
-      var cands = (poolsByKey[key(w)] || []).filter(function (p) {
-        if (used[p.id]) return false;
-        if (p.type === w.type) return false;
-        if (w.goalId && p.goalId && w.goalId !== p.goalId) return false;
-        return true;
-      });
-      if (!cands.length) return;
-      cands.sort(function (a, b) {
-        var ga = (w.goalId && a.goalId === w.goalId) ? 0 : 1, gb = (w.goalId && b.goalId === w.goalId) ? 0 : 1;
-        if (ga !== gb) return ga - gb;
-        return Math.abs((a.createdAt || 0) - (w.createdAt || 0)) - Math.abs((b.createdAt || 0) - (w.createdAt || 0));
-      });
-      var p = cands[0];
-      used[w.id] = true; used[p.id] = true;
-      pairs.push({ w: w, p: p });
-    });
-    if (!pairs.length) return 0;
+    // Pass 1: ghép cặp "id" + "id~2" xuất từ Excel (bao gồm mọi cặp ví: bank ↔ cash, bank ↔ savings, ...)
+    var byId = {};
+    legs.forEach(function (tx) { if (!byId[tx.id]) byId[tx.id] = tx; });
+    legs.forEach(function (leg2) {
+      if (!leg2.id || leg2.id.slice(-2) !== '~2' || used[leg2.id]) return;
+      var baseId = leg2.id.slice(0, -2);
+      var baseTx = byId[baseId];
+      if (!baseTx || used[baseTx.id]) return;
+      if (baseTx.type === leg2.type) return;
+      if (!(Number(baseTx.amount) > 0) || Number(baseTx.amount) !== Number(leg2.amount)) return;
+      if (baseTx.year !== leg2.year || baseTx.month !== leg2.month || baseTx.day !== leg2.day) return;
+      if (baseTx.goalId && leg2.goalId && baseTx.goalId !== leg2.goalId) return;
 
-    // Bản sao dự phòng trên máy (chỉ các chân bị gộp) — để khôi phục nếu cần
-    try {
-      var prev = JSON.parse(localStorage.getItem(TRANSFER_BACKUP_KEY) || '[]');
-      if (!Array.isArray(prev)) prev = [];
-      pairs.forEach(function (pr) { prev.push(pr.w, pr.p); });
-      localStorage.setItem(TRANSFER_BACKUP_KEY, JSON.stringify(prev));
-    } catch (_) {}
-
-    var idMap = {}, created = [];
-    pairs.forEach(function (pr) {
-      var w = pr.w, p = pr.p, deposit = w.type === 'expense';
-      var created0 = Math.min(w.createdAt || Infinity, p.createdAt || Infinity);
+      used[baseTx.id] = true; used[leg2.id] = true;
+      var expLeg = baseTx.type === 'expense' ? baseTx : leg2;
+      var incLeg = baseTx.type === 'income' ? baseTx : leg2;
+      var created0 = Math.min(expLeg.createdAt || Infinity, incLeg.createdAt || Infinity);
       var t = {
-        id: _uid(), type: 'transfer', amount: Number(w.amount) || 0,
-        year: w.year, month: w.month, day: w.day,
-        desc: w.desc || p.desc || '',
+        id: baseId, type: 'transfer', amount: Number(expLeg.amount) || 0,
+        year: expLeg.year, month: expLeg.month, day: expLeg.day,
+        desc: _stripTransferRouteSuffix(expLeg.desc || incLeg.desc || ''),
         category: TRANSFER_CATEGORY.id,
-        from: deposit ? (w.source || 'uncategorized') : 'savings',
-        to:   deposit ? 'savings' : (w.source || 'uncategorized'),
-        createdAt: isFinite(created0) ? created0 : Date.now(),
-        legacyLegs: [Object.assign({}, w), Object.assign({}, p)]
+        from: expLeg.source || 'uncategorized',
+        to:   incLeg.source || 'uncategorized',
+        createdAt: isFinite(created0) ? created0 : Date.now()
       };
-      var gid = w.goalId || p.goalId;
+      var gid = expLeg.goalId || incLeg.goalId;
       if (gid) t.goalId = gid;
-      idMap[w.id] = t.id; idMap[p.id] = t.id;
+      idMap[expLeg.id] = t.id; idMap[incLeg.id] = t.id;
       created.push(t);
     });
+
+    // Pass 2: ghép cặp legacy (1 chân 'savings' + 1 chân ví khác) cho các chân còn lại
+    var wallets = [], pools = [];
+    legs.forEach(function (tx) {
+      if (used[tx.id]) return;
+      (tx.source === 'savings' ? pools : wallets).push(tx);
+    });
+    if (wallets.length && pools.length) {
+      function key(tx) { return (Number(tx.amount) || 0) + '|' + tx.year + '|' + tx.month + '|' + tx.day; }
+      var poolsByKey = {};
+      pools.forEach(function (p) { (poolsByKey[key(p)] = poolsByKey[key(p)] || []).push(p); });
+
+      wallets.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); }).forEach(function (w) {
+        if (!(Number(w.amount) > 0)) return;
+        var cands = (poolsByKey[key(w)] || []).filter(function (p) {
+          if (used[p.id]) return false;
+          if (p.type === w.type) return false;
+          if (w.goalId && p.goalId && w.goalId !== p.goalId) return false;
+          return true;
+        });
+        if (!cands.length) return;
+        cands.sort(function (a, b) {
+          var ga = (w.goalId && a.goalId === w.goalId) ? 0 : 1, gb = (w.goalId && b.goalId === w.goalId) ? 0 : 1;
+          if (ga !== gb) return ga - gb;
+          return Math.abs((a.createdAt || 0) - (w.createdAt || 0)) - Math.abs((b.createdAt || 0) - (w.createdAt || 0));
+        });
+        var p = cands[0];
+        used[w.id] = true; used[p.id] = true;
+        legacyPairs.push({ w: w, p: p });
+      });
+    }
+    if (!created.length && !legacyPairs.length) return 0;
+
+    // Bản sao dự phòng trên máy (chỉ các chân bị gộp) — để khôi phục nếu cần
+    if (legacyPairs.length) {
+      try {
+        var prev = JSON.parse(localStorage.getItem(TRANSFER_BACKUP_KEY) || '[]');
+        if (!Array.isArray(prev)) prev = [];
+        legacyPairs.forEach(function (pr) { prev.push(pr.w, pr.p); });
+        localStorage.setItem(TRANSFER_BACKUP_KEY, JSON.stringify(prev));
+      } catch (_) {}
+
+      legacyPairs.forEach(function (pr) {
+        var w = pr.w, p = pr.p, deposit = w.type === 'expense';
+        var created0 = Math.min(w.createdAt || Infinity, p.createdAt || Infinity);
+        var t = {
+          id: _uid(), type: 'transfer', amount: Number(w.amount) || 0,
+          year: w.year, month: w.month, day: w.day,
+          desc: _stripTransferRouteSuffix(w.desc || p.desc || ''),
+          category: TRANSFER_CATEGORY.id,
+          from: deposit ? (w.source || 'uncategorized') : 'savings',
+          to:   deposit ? 'savings' : (w.source || 'uncategorized'),
+          createdAt: isFinite(created0) ? created0 : Date.now(),
+          legacyLegs: [Object.assign({}, w), Object.assign({}, p)]
+        };
+        var gid = w.goalId || p.goalId;
+        if (gid) t.goalId = gid;
+        idMap[w.id] = t.id; idMap[p.id] = t.id;
+        created.push(t);
+      });
+    }
 
     _data.transactions = _data.transactions.filter(function (tx) { return !idMap[tx.id]; }).concat(created);
 
@@ -8227,7 +8283,7 @@ function _restoreAIState() {
       if (_isOfflineMode) { _isOfflineMode = false; }
 
       await _persist();
-      if (metaChanged) _debouncedPersistMeta();
+      if (metaChanged) await _persistMeta();
 
       // ═══ 5. LÀM MỚI GIAO DIỆN ═══
       _renderAllViews();
@@ -9081,7 +9137,11 @@ function _restoreAIState() {
       ws.cf.push({ ref: 'A' + FIRST + ':' + _xlColName(n) + '1000', rules: [{ type: 'expression', dxf: sb.dxf({ fill: 'F6F8FB' }), formula: 'AND($A' + FIRST + '<>"",MOD(ROW(),2)=0)' }] });
       return ws;
     }
-    function isoSerial(iso) { var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(iso || ''); return m ? _xlSerial(+m[1], +m[2], +m[3]) : null; }
+    function isoSerial(iso) {
+      if (iso && typeof iso === 'object' && iso.y && iso.m && iso.d) return _xlSerial(+iso.y, +iso.m, +iso.d);
+      var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(iso || '');
+      return m ? _xlSerial(+m[1], +m[2], +m[3]) : null;
+    }
     function dateSerial(dt) { return dt instanceof Date && !isNaN(dt.getTime()) ? _xlSerial(dt.getFullYear(), dt.getMonth() + 1, dt.getDate()) : null; }
     var WALLET_VI = { bank: 'Chuyển khoản', cash: 'Tiền mặt', none: 'Không liên kết ví', savings: 'Tiết kiệm' };
     var dxRed = sb.dxf({ font: { b: 1, color: C.red }, fill: C.redL }), dxAmb = sb.dxf({ font: { b: 1, color: C.amber }, fill: C.amberL }),
@@ -9586,10 +9646,12 @@ function _restoreAIState() {
     var _exportTxs = [];
     _data.transactions.forEach(function (tx) {
       if (tx.type !== 'transfer') { _exportTxs.push(tx); return; }
+      var tid = tx.id || _uid();
       var route = ' [' + _walletLabel(tx.from) + ' → ' + _walletLabel(tx.to) + ']';
-      var base = { amount: tx.amount, year: tx.year, month: tx.month, day: tx.day, desc: (tx.desc || '') + route, category: 'tiet-kiem', goalId: tx.goalId || '' };
+      var cleanDesc = _stripTransferRouteSuffix(tx.desc || '');
+      var base = { amount: tx.amount, year: tx.year, month: tx.month, day: tx.day, desc: cleanDesc + route, category: 'tiet-kiem', goalId: tx.goalId || '' };
       // chân chi giữ mã gốc, chân thu thêm hậu tố "~2": khi nhập lại, hai chân được gộp về một lệnh chuyển ví và liên kết mục tiêu được giữ
-      _exportTxs.push(Object.assign({ type: 'expense', source: tx.from, id: tx.id }, base), Object.assign({ type: 'income', source: tx.to, id: (tx.id || '') + '~2' }, base));
+      _exportTxs.push(Object.assign({ type: 'expense', source: tx.from, id: tid }, base), Object.assign({ type: 'income', source: tx.to, id: tid + '~2' }, base));
     });
     var rows = _exportTxs.filter(function (tx) { return tx.type === 'income' || tx.type === 'expense'; }).map(function (tx) {
       return { y: tx.year || fallbackYear, m: tx.month || 1, d: tx.day || 1, type: tx.type, cat: catLabel(tx), desc: tx.desc || '',
@@ -9689,6 +9751,10 @@ function _restoreAIState() {
     } catch (e) {
       console.error('[CashFlow] Rich Excel export failed, using basic export:', e);
       _exportToXlsxBasic();
+      var vi = _getCFLang() !== 'en';
+      _showStatusMsg(vi
+        ? '⚠️ Xuất bản đầy đủ gặp lỗi — đã tải bản cơ bản (KHÔNG gồm Mục tiêu, Công nợ, Chuyển ví, Ngân sách).'
+        : '⚠️ Full Excel export failed — downloaded basic export (excludes Goals, Debts, Transfers, Budgets).');
     }
   }
 
