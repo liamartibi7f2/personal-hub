@@ -61,6 +61,7 @@ const timeManagementModule = (function () {
     deep:  { label: 'Deep work', hint: '90 min focus · 15 min break',                   work: 90, brk: 15, long: 15, every: 0 }
   };
   const FS_QUICK       = [15, 25, 45, 90];  // quick-focus lengths (minutes)
+  const FS_RATES       = [[1, 'Scattered'], [2, 'Distracted'], [3, 'Solid'], [4, 'Deep'], [5, 'Flow']];
   const FS_EARLY_MIN   = 15;                // "Start early" is offered when the next block starts within this many minutes
   const FS_MIN_MS      = 5000;              // a session shorter than this is treated as a mis-tap and not recorded
   const FS_AWAY_LOAD   = 180000;            // page was closed longer than this → the restored session comes back paused
@@ -163,7 +164,7 @@ const timeManagementModule = (function () {
   let _msMap          = {};   // celebrated milestones: 'runStart|days' -> date. Add-only, synced with the account
   let _remoteT     = null;
   let _pendingClaim = null;
-  let _fs = null, _fsTimer = null, _fsSummary = null, _fsSig = '', _fsMiss = 0;     // focus session state
+  let _fs = null, _fsTimer = null, _fsSummary = null, _fsSig = '', _fsMiss = 0, _fsParked = 0;     // focus session state
   let _fsMode = (function () { const m = _lsGet(FS_MODE_KEY); return FS_MODES[m] ? m : 'block'; })();
   let _fsQuick = 25;
   let _confirmCancelCb = null;
@@ -391,6 +392,10 @@ const timeManagementModule = (function () {
       habDone: b.habDone === true,
       gp: +b.gp > 0 ? Math.min(9999, Math.round(+b.gp * 100) / 100) : 0,       // gold this block earned in Habitica
       focusMs: _clamp(Math.round(Number(b.focusMs) || 0), 0, 86400000),      // time really focused on this block (Focus session)
+      focusRating: _clamp(Math.round(Number(b.focusRating) || 0), 0, 5),      // 0 = unrated, 1..5 focus quality score
+      focusLog: Array.isArray(b.focusLog) ? b.focusLog.filter(function (x) { return x && Math.round(Number(x.m) || 0) > 0; }).slice(-8).map(function (x) {
+        return { h: _clamp(parseInt(x.h, 10) || 0, 0, 23), m: _clamp(Math.round(Number(x.m) || 0), 1, 720), r: _clamp(Math.round(Number(x.r) || 0), 0, 5) };
+      }) : [],
       rmId: b.rmId ? String(b.rmId).replace(/[^\w-]/g, '').slice(0, 40) : '',                // roadmap this block belongs to …
       rmDay: _clamp(parseInt(b.rmDay, 10) || 0, 0, RM_MAX_DAYS),                              // … and which day of it (1-based, 0 = none)
       seriesId: b.seriesId ? String(b.seriesId).replace(/[^\w-]/g, '').slice(0, 40) : '',   // habit series: blocks made together by Set Time with "Track as a habit"
@@ -833,8 +838,28 @@ const timeManagementModule = (function () {
             '<div class="hub-tm-fs-chips hub-tm-hidden" id="hub-tm-fs-modes" role="group" aria-label="Focus mode"></div>' +
             '<div class="hub-tm-fs-chips hub-tm-hidden" id="hub-tm-fs-quick" role="group" aria-label="Quick focus length"></div>' +
             '<p class="hub-tm-fs-note hub-tm-hidden" id="hub-tm-fs-note"></p>' +
+            '<div class="hub-tm-fs-debrief hub-tm-hidden" id="hub-tm-fs-debrief">' +
+              '<div class="hub-tm-fs-rate-row">' +
+                '<span class="hub-tm-fs-dlbl">Focus quality</span>' +
+                '<div class="hub-tm-fs-rates" id="hub-tm-fs-rates" role="group" aria-label="Focus quality rating"></div>' +
+              '</div>' +
+              '<label class="hub-tm-fs-recall-wrap">' +
+                '<span class="hub-tm-fs-dlbl">30s Active Recall <small>(saved to block notes)</small></span>' +
+                '<textarea class="hub-tm-fs-recall" id="tm-fs-recall" rows="2" maxlength="500" placeholder="1–3 key ideas you remember, or what still feels fuzzy…"></textarea>' +
+              '</label>' +
+            '</div>' +
             '<div class="hub-tm-fs-actions" id="hub-tm-fs-actions"></div>' +
           '</div>' +
+          '<form class="hub-tm-fs-park" id="hub-tm-fs-park" autocomplete="off">' +
+            '<div class="hub-tm-fs-park-head">' +
+              '<span class="hub-tm-fs-dlbl">Distraction Inbox</span>' +
+              '<span class="hub-tm-fs-park-badge hub-tm-hidden" id="tm-fs-park-badge"></span>' +
+            '</div>' +
+            '<div class="hub-tm-fs-park-row">' +
+              '<input type="text" class="hub-tm-fs-park-input" id="tm-fs-park-input" maxlength="120" placeholder="Park a distraction → Inbox (Enter · #tag, 15m, !high)" aria-label="Park a distraction to Inbox">' +
+              '<button type="submit" class="hub-tm-btn hub-tm-btn--outline hub-tm-fs-park-btn">Park</button>' +
+            '</div>' +
+          '</form>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--outline" id="tm-btn-focus-exit">Exit Focus</button>' +
         '</div>' +
       '</aside>' +
@@ -1338,6 +1363,7 @@ const timeManagementModule = (function () {
     _el('#tm-btn-focus-exit').addEventListener('click', function () { _closeModal(_el('#hub-tm-focus-panel')); });
     _el('.hub-tm-focus-backdrop').addEventListener('click', function () { _closeModal(_el('#hub-tm-focus-panel')); });
     _el('#hub-tm-fs').addEventListener('click', _fsClick);
+    _el('#hub-tm-fs-park').addEventListener('submit', _fsParkSubmit);
     _el('#tm-btn-settings').addEventListener('click', _openSettings);
     _el('#tm-btn-templates').addEventListener('click', _openTemplates);
     _el('#tm-btn-set-time').addEventListener('click', _openSetTime);
@@ -1387,6 +1413,10 @@ const timeManagementModule = (function () {
     }
     const topMod = _modalStack[_modalStack.length - 1];
     const inTlStudio = !!(topMod && topMod.id === 'hub-tm-timeline-drawer');
+    if (topMod && topMod.id === 'hub-tm-focus-panel' && !_isTyping(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && e.key && (e.key === '/' || e.key.toLowerCase() === 'd')) {
+      const pk = _el('#tm-fs-park-input');
+      if (pk) { e.preventDefault(); pk.focus(); return; }
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.key && (e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'v') &&
         (!_modalStack.length || inTlStudio) && !_isTyping(e.target) && _sectionEl && _sectionEl.isConnected && !_sectionEl.classList.contains('hub-tm-hidden')) {
       if (e.key.toLowerCase() === 'c') _clipCopy(e); else _clipPaste(e);
@@ -1441,6 +1471,7 @@ const timeManagementModule = (function () {
       const top = _modalStack[_modalStack.length - 1];
       if (top) {
         e.preventDefault();
+        if (top.id === 'hub-tm-focus-panel' && document.activeElement && (document.activeElement.id === 'tm-fs-park-input' || document.activeElement.id === 'tm-fs-recall')) { document.activeElement.blur(); return; }
         if (top.id === 'hub-tm-timeline-drawer' && _tl.editId) { _tlQuickEditCancel(); return; }
         if (top.id === 'hub-tm-timeline-drawer' && _tl.slotPick) { _tl.slotPick = null; _renderTimeline(); return; }
         if (top.id === 'hub-tm-confirm-modal') _closeConfirm(); else _closeModal(top);
@@ -4520,17 +4551,73 @@ const timeManagementModule = (function () {
   }
   function _rvAgg(days) {
     const stats = _dayStats(), per = {}, set = {};
-    days.forEach(function (d) { set[d] = 1; });
-    let p = 0, d = 0;
-    const rows = days.map(function (ds) { const s = stats[ds] || { p: 0, d: 0 }; p += s.p; d += s.d; return { ds: ds, p: s.p, d: s.d }; });
+    days.forEach(function (d, idx) { set[d] = idx + 1; });
+    let p = 0, d = 0, fMs = 0, ratingSum = 0, ratedN = 0;
+    const hours = new Array(24).fill(0), planHours = new Array(24).fill(0);
+    const rows = days.map(function (ds) { const s = stats[ds] || { p: 0, d: 0 }; p += s.p; d += s.d; return { ds: ds, p: s.p, d: s.d, fMs: 0, f: 0 }; });
     _timeBlocks.forEach(function (b) {
-      if (!set[b.date]) return;
-      const m = Math.max(0, _toMins(b.endTime) - _toMins(b.startTime));
-      if (!m) return;
-      const t = per[b.tagId] || (per[b.tagId] = { p: 0, d: 0 });
-      t.p += m; if (b.done) t.d += m;
+      const rIdx = set[b.date];
+      if (!rIdx) return;
+      const sm = _toMins(b.startTime), em = _toMins(b.endTime), m = Math.max(0, em - sm);
+      if (m > 0) {
+        const t = per[b.tagId] || (per[b.tagId] = { p: 0, d: 0, fMs: 0, f: 0 });
+        t.p += m;
+        if (b.done) {
+          t.d += m;
+          let cur = sm;
+          while (cur < em) {
+            const h = Math.floor(cur / 60) % 24;
+            const nxt = Math.min(em, (Math.floor(cur / 60) + 1) * 60);
+            planHours[h] += (nxt - cur);
+            cur = nxt;
+          }
+        }
+      }
+      const bf = b.focusMs || 0;
+      if (bf > 0) {
+        fMs += bf;
+        rows[rIdx - 1].fMs += bf;
+        const tf = per[b.tagId] || (per[b.tagId] = { p: 0, d: 0, fMs: 0, f: 0 });
+        tf.fMs += bf;
+      }
+      if (Array.isArray(b.focusLog) && b.focusLog.length) {
+        let anyLogR = false;
+        b.focusLog.forEach(function (x) {
+          if (x && x.m > 0) hours[_clamp(x.h, 0, 23)] += x.m;
+          if (x && x.r > 0) { ratingSum += x.r; ratedN++; anyLogR = true; }
+        });
+        if (!anyLogR && b.focusRating > 0) { ratingSum += b.focusRating; ratedN++; }
+      } else {
+        if (bf >= 60000) hours[Math.floor(sm / 60) % 24] += Math.round(bf / 60000);
+        if (b.focusRating > 0) { ratingSum += b.focusRating; ratedN++; }
+      }
     });
-    return { rows: rows, p: p, d: d, per: per };
+    rows.forEach(function (r) { r.f = Math.round(r.fMs / 60000); });
+    Object.keys(per).forEach(function (id) { per[id].f = Math.round(per[id].fMs / 60000); });
+    const f = Math.round(fMs / 60000), avgRating = ratedN ? Math.round((ratingSum / ratedN) * 10) / 10 : 0;
+    const useFocus = f > 0, srcH = useFocus ? hours : planHours;
+    const sumH = function (arr) { return arr.reduce(function (acc, h) { return acc + (srcH[h] || 0); }, 0); };
+    const windows = [
+      { k: 'morning',   label: 'Morning',   span: '05–12h', mins: sumH([5, 6, 7, 8, 9, 10, 11]) },
+      { k: 'afternoon', label: 'Afternoon', span: '12–17h', mins: sumH([12, 13, 14, 15, 16]) },
+      { k: 'evening',   label: 'Evening',   span: '17–21h', mins: sumH([17, 18, 19, 20]) },
+      { k: 'night',     label: 'Night',     span: '21–05h', mins: sumH([21, 22, 23, 0, 1, 2, 3, 4]) }
+    ];
+    let bestWin = null;
+    windows.forEach(function (w) { if (w.mins > 0 && (!bestWin || w.mins > bestWin.mins)) bestWin = w; });
+    let bestHour = -1, bestHourMins = 0, bestPair = -1, bestPairMins = 0;
+    for (let h = 0; h < 24; h++) {
+      if (srcH[h] > bestHourMins) { bestHourMins = srcH[h]; bestHour = h; }
+      const p2 = srcH[h] + srcH[(h + 1) % 24];
+      if (p2 > bestPairMins) { bestPairMins = p2; bestPair = h; }
+    }
+    let peakSlice = '';
+    if (bestPair >= 0 && bestPairMins > 0) {
+      if (srcH[(bestPair + 1) % 24] === 0 && bestHour >= 0) peakSlice = _pad(bestHour) + ':00–' + _pad((bestHour + 1) % 24) + ':00';
+      else if (srcH[bestPair] === 0 && bestHour >= 0) peakSlice = _pad(bestHour) + ':00–' + _pad((bestHour + 1) % 24) + ':00';
+      else peakSlice = _pad(bestPair) + ':00–' + _pad((bestPair + 2) % 24) + ':00';
+    }
+    return { rows: rows, p: p, d: d, f: f, fMs: fMs, per: per, ratedN: ratedN, avgRating: avgRating, windows: windows, bestWin: bestWin, peakSlice: peakSlice, peakSource: useFocus ? 'focus' : 'done' };
   }
   function _rvLabel(off, w) {
     const end = _addDays(w.mon, 6), range = _dateLabel(w.mon) + ' – ' + _dateLabel(end);
@@ -4543,8 +4630,9 @@ const timeManagementModule = (function () {
     const need = Math.round(STREAK_MIN * 100), pct = A.p ? Math.round(A.d / A.p * 100) : 0;
     const planned = w.days.filter(function (ds) { return (sk.stats[ds] || {}).p; });
     const hits = planned.filter(function (ds) { return sk.state[ds] === 'hit'; }).length;
-    const dm = A.d - B.d, tier = _tierAt(sk.cur);
+    const dm = A.d - B.d, df = A.f - B.f, tier = _tierAt(sk.cur);
     const delta = (!A.d && !B.d) ? '' : (dm === 0 ? 'Same as the week before' : (dm > 0 ? '▲ +' : '▼ −') + _fmtDur(Math.abs(dm)) + ' vs week before');
+    const fDelta = (!A.f && !B.f) ? '' : (df === 0 ? 'Same as week before' : (df > 0 ? '▲ +' : '▼ −') + _fmtDur(Math.abs(df)) + ' vs week before');
     const kpi = function (k, v, sub, extra) { return '<div class="hub-tm-rv-kpi' + (extra || '') + '"><span class="hub-tm-stat-k">' + k + '</span><strong>' + v + '</strong><span class="hub-tm-rv-sub">' + sub + '</span></div>'; };
 
     const nav = '<div class="hub-tm-rv-nav">' +
@@ -4553,7 +4641,7 @@ const timeManagementModule = (function () {
       '<button type="button" class="hub-tm-date-nav" data-rv="1" aria-label="Next week" title="Next week"' + (_rvOff >= 0 ? ' disabled' : '') + '>' + ICON.next + '</button>' +
       '<button type="button" class="hub-tm-btn" data-rv="0"' + (_rvOff === 0 ? ' disabled' : '') + '>This week</button></div>';
 
-    if (!A.p) {
+    if (!A.p && !A.f) {
       _rvText = '';
       box.innerHTML = nav + '<div class="hub-tm-rv-empty"><b>Nothing planned this week</b><span>Drag on the grid to plan time, then check blocks off — the review fills itself in.</span></div>';
       return;
@@ -4566,22 +4654,45 @@ const timeManagementModule = (function () {
       '<div class="hub-tm-rv-kpi hub-tm-rv-kpi--streak"' + (tier ? ' data-tier="' + tier.k + '"' : '') + '><span class="hub-tm-stat-k">Streak now</span><strong>' + ICON.flame + sk.cur + 'd' + (tier ? '<em class="hub-tm-ms-tier">' + tier.name + '</em>' : '') + '</strong><span class="hub-tm-rv-sub">Best ' + sk.best + ' days</span></div>' +
       '</div>';
 
-    const maxP = Math.max(60, Math.max.apply(null, A.rows.map(function (r) { return r.p; })));
-    const days = '<div class="hub-tm-rv-days" role="img" aria-label="Planned versus done time per day">' + A.rows.map(function (r, i) {
+    const fidPct = (A.d > 0 && A.f > 0) ? Math.min(999, Math.round(A.f / A.d * 100)) : null;
+    const focusBand = '<div class="hub-tm-rv-focusband">' +
+      '<div class="hub-tm-rv-fcard' + (df > 0 ? ' is-up' : df < 0 ? ' is-down' : '') + '"><span class="hub-tm-stat-k">Real Focus</span><strong>⚡ ' + _fmtDur(A.f) + '</strong><span class="hub-tm-rv-sub">' + (A.f ? (fDelta || 'Logged via Focus timer') : 'Run Focus timer to log') + '</span></div>' +
+      '<div class="hub-tm-rv-fcard"><span class="hub-tm-stat-k">Focus Fidelity</span><strong>' + (fidPct !== null ? (fidPct + '%') : '—') + '</strong><span class="hub-tm-rv-sub">' + (A.f ? (_fmtDur(A.f) + ' focused / ' + _fmtDur(A.d) + ' done<i class="hub-tm-rv-meter' + (fidPct >= 70 ? ' is-hit' : '') + '" style="--p:' + Math.min(100, fidPct || 0) + '"></i>') : 'Focus time vs checked blocks') + '</span></div>' +
+      '<div class="hub-tm-rv-fcard"><span class="hub-tm-stat-k">Focus Quality</span><strong>' + (A.ratedN ? ('★ ' + A.avgRating.toFixed(1) + '<small>/5</small>') : '—') + '</strong><span class="hub-tm-rv-sub">' + (A.ratedN ? (A.ratedN + ' rated ' + (A.ratedN === 1 ? 'session' : 'sessions')) : 'Rate after stopping Focus') + '</span></div>' +
+      '</div>';
+
+    const maxP = Math.max(60, Math.max.apply(null, A.rows.map(function (r) { return Math.max(r.p, r.f); })));
+    const days = '<div class="hub-tm-rv-days" role="img" aria-label="Planned, done and real focus time per day">' + A.rows.map(function (r, i) {
       const st = sk.state[r.ds], cls = (r.ds === today ? ' is-today' : '') + (st === 'hit' ? ' is-hit' : '') + (st === 'miss' ? ' is-miss' : '') + (r.ds > today ? ' is-future' : '');
-      return '<div class="hub-tm-rv-day' + cls + '"><span class="hub-tm-rv-dv">' + (r.p ? _fmtDur(r.d) : '') + '</span>' +
-        '<div class="hub-tm-rv-col" title="' + DAY_SHORT[(i + 1) % 7] + ' · done ' + _fmtDur(r.d) + ' of ' + _fmtDur(r.p) + '">' +
-        (r.p ? '<i class="hub-tm-rv-plan" style="height:' + Math.round(r.p / maxP * 100) + '%"></i><i class="hub-tm-rv-done" style="height:' + Math.round(r.d / maxP * 100) + '%"></i>' : '') + '</div>' +
+      const fTip = r.f ? ' · focused ' + _fmtDur(r.f) : '';
+      return '<div class="hub-tm-rv-day' + cls + '"><span class="hub-tm-rv-dv">' + (r.f ? ('⚡' + _fmtDur(r.f)) : r.p ? _fmtDur(r.d) : '') + '</span>' +
+        '<div class="hub-tm-rv-col" title="' + DAY_SHORT[(i + 1) % 7] + ' · done ' + _fmtDur(r.d) + ' of ' + _fmtDur(r.p) + fTip + '">' +
+        (r.p ? '<i class="hub-tm-rv-plan" style="height:' + Math.round(r.p / maxP * 100) + '%"></i><i class="hub-tm-rv-done" style="height:' + Math.round(r.d / maxP * 100) + '%"></i>' : '') +
+        (r.f ? '<i class="hub-tm-rv-focus" style="height:' + Math.min(100, Math.round(r.f / maxP * 100)) + '%"></i>' : '') + '</div>' +
         '<span class="hub-tm-rv-dl">' + DAY_SHORT[(i + 1) % 7] + '</span></div>';
     }).join('') + '</div>';
 
+    const maxWin = Math.max(15, Math.max.apply(null, A.windows.map(function (wn) { return wn.mins; })));
+    const peakHtml = A.bestWin
+      ? '<section class="hub-tm-rv-sec"><h4 class="hub-tm-sec-title">Peak focus windows<span>' + (A.peakSource === 'focus' ? 'real focus' : 'completed blocks') + (A.peakSlice ? ' · best ' + A.peakSlice : '') + '</span></h4>' +
+          '<div class="hub-tm-rv-peak">' + A.windows.map(function (wn) {
+            const isPeak = A.bestWin && A.bestWin.k === wn.k;
+            const wpct = wn.mins ? Math.max(6, Math.round(wn.mins / maxWin * 100)) : 0;
+            return '<div class="hub-tm-rv-pwin' + (isPeak ? ' is-peak' : '') + '">' +
+              '<div class="hub-tm-rv-phead"><b>' + wn.label + '</b><span>' + wn.span + '</span></div>' +
+              '<div class="hub-tm-rv-pbar"><i style="width:' + wpct + '%"></i></div>' +
+              '<div class="hub-tm-rv-pval">' + (wn.mins ? _fmtDur(wn.mins) : '—') + (isPeak ? ' <em>PEAK</em>' : '') + '</div>' +
+            '</div>';
+          }).join('') + '</div></section>'
+      : '';
+
     const tagIds = Object.keys(A.per).sort(function (a, b) { return A.per[b].p - A.per[a].p; });
-    const maxT = A.per[tagIds[0]].p;
+    const maxT = tagIds.length ? Math.max(1, A.per[tagIds[0]].p) : 1;
     const tags = '<ul class="hub-tm-rv-tags">' + tagIds.map(function (id) {
       const t = _tagOrFallback(id), v = A.per[id];
       return '<li style="' + _tagStyle(t) + '"><span class="hub-tm-tag-dot"></span><span class="hub-tm-rv-tn">' + _esc(t.label) + '</span>' +
-        '<span class="hub-tm-rv-tv"><b>' + _fmtDur(v.d) + '</b> / ' + _fmtDur(v.p) + '</span>' +
-        '<span class="hub-tm-rv-track"><span style="width:' + Math.round(v.p / maxT * 100) + '%"><i style="width:' + Math.round(v.d / v.p * 100) + '%"></i></span></span></li>';
+        '<span class="hub-tm-rv-tv">' + (v.f ? '<em class="hub-tm-rv-tagf">⚡' + _fmtDur(v.f) + '</em> · ' : '') + '<b>' + _fmtDur(v.d) + '</b> / ' + _fmtDur(v.p) + '</span>' +
+        '<span class="hub-tm-rv-track"><span style="width:' + Math.round(v.p / maxT * 100) + '%"><i style="width:' + Math.round(v.d / Math.max(1, v.p) * 100) + '%"></i></span></span></li>';
     }).join('') + '</ul>';
 
     // Insights: only days with real plans (>= 30 min) that are not still ahead of us
@@ -4593,19 +4704,34 @@ const timeManagementModule = (function () {
       const weak = past.filter(function (x) { return x.ds < today && x.v < STREAK_MIN; }).sort(function (a, b) { return a.v - b.v; })[0];
       if (weak) ins.push(['Needs attention', weak.n + ' · only ' + Math.round(weak.v * 100) + '% done']);
     }
-    const topDone = tagIds.slice().sort(function (a, b) { return A.per[b].d - A.per[a].d; })[0];
-    if (A.per[topDone].d) ins.push(['Most time on', _tagOrFallback(topDone).label + ' · ' + _fmtDur(A.per[topDone].d)]);
+    if (tagIds.length) {
+      const topDone = tagIds.slice().sort(function (a, b) { return A.per[b].d - A.per[a].d; })[0];
+      if (A.per[topDone].d) ins.push(['Most time on', _tagOrFallback(topDone).label + ' · ' + _fmtDur(A.per[topDone].d)]);
+    }
+    if (A.bestWin) {
+      ins.push(['Peak focus', A.bestWin.label + (A.peakSlice ? ' (' + A.peakSlice + ')' : '') + ' · ' + _fmtDur(A.bestWin.mins) + (A.peakSource === 'focus' ? ' focused' : ' done')]);
+    }
+    if (fidPct !== null) {
+      ins.push(['Focus fidelity', fidPct + '% real focus vs checked time' + (fidPct >= 75 ? ' — high deep-work integrity' : fidPct < 40 && A.d >= 60 ? ' — try running the Focus timer more often' : '')]);
+    } else if (A.d >= 60) {
+      ins.push(['Focus tip', 'Start the Focus timer during study blocks to measure real deep-work hours.']);
+    }
+    if (A.ratedN) {
+      ins.push(['Focus quality', '★ ' + A.avgRating.toFixed(1) + '/5 across ' + A.ratedN + ' rated ' + (A.ratedN === 1 ? 'session' : 'sessions')]);
+    }
     const insHtml = ins.length ? '<ul class="hub-tm-rv-ins">' + ins.map(function (x) { return '<li><span class="hub-tm-rv-ik">' + x[0] + '</span><span>' + _esc(x[1]) + '</span></li>'; }).join('') + '</ul>' : '';
 
     _rvText = 'Weekly review · ' + _dateLabel(w.mon) + ' – ' + _dateLabel(_addDays(w.mon, 6)) + '\n' +
       'Completion ' + pct + '% (' + _fmtDur(A.d) + ' of ' + _fmtDur(A.p) + ')' + (delta ? ' · ' + delta : '') + '\n' +
+      'Real focus ' + _fmtDur(A.f) + (fidPct !== null ? ' (' + fidPct + '% fidelity)' : '') + (A.ratedN ? ' · Quality ★ ' + A.avgRating.toFixed(1) + '/5' : '') + (A.bestWin ? ' · Peak ' + A.bestWin.label + (A.peakSlice ? ' ' + A.peakSlice : '') : '') + '\n' +
       'On target ' + hits + '/' + planned.length + ' days · streak ' + sk.cur + 'd (best ' + sk.best + ')\n' +
-      tagIds.map(function (id) { return '• ' + _tagOrFallback(id).label + ': ' + _fmtDur(A.per[id].d) + ' / ' + _fmtDur(A.per[id].p); }).join('\n') +
+      tagIds.map(function (id) { return '• ' + _tagOrFallback(id).label + ': ' + _fmtDur(A.per[id].d) + ' / ' + _fmtDur(A.per[id].p) + (A.per[id].f ? ' (⚡' + _fmtDur(A.per[id].f) + ')' : ''); }).join('\n') +
       (ins.length ? '\n' + ins.map(function (x) { return x[0] + ': ' + x[1]; }).join('\n') : '');
 
-    box.innerHTML = nav + kpis +
-      '<section class="hub-tm-rv-sec"><h4 class="hub-tm-sec-title">By day<span>planned · done</span></h4>' + days + '</section>' +
-      '<section class="hub-tm-rv-sec"><h4 class="hub-tm-sec-title">By tag<span>done / planned</span></h4>' + tags + '</section>' +
+    box.innerHTML = nav + kpis + focusBand +
+      '<section class="hub-tm-rv-sec"><h4 class="hub-tm-sec-title">By day<span>planned · done · ⚡ focused</span></h4>' + days + '</section>' +
+      peakHtml +
+      (tagIds.length ? '<section class="hub-tm-rv-sec"><h4 class="hub-tm-sec-title">By tag<span>done / planned</span></h4>' + tags + '</section>' : '') +
       (insHtml ? '<section class="hub-tm-rv-sec"><h4 class="hub-tm-sec-title">Highlights</h4>' + insHtml + '</section>' : '') +
       '<div class="hub-tm-rv-foot"><button type="button" class="hub-tm-btn hub-tm-btn--outline" data-rv-copy>Copy summary</button></div>';
   }
@@ -4628,7 +4754,7 @@ const timeManagementModule = (function () {
      FOCUS MODE  (always about *today*, live-updating)
      ============================================================ */
   function _openFocus() {
-    if (!_fs) _fsSummary = null;
+    if (!_fs) { _fsSummary = null; _fsParked = 0; }
     _fsSig = '';
     _renderFocus();
     _openModal(_el('#hub-tm-focus-panel'), '#tm-btn-focus-exit');
@@ -4740,7 +4866,8 @@ const timeManagementModule = (function () {
     const now = Date.now();
     if (!FS_MODES[mode]) mode = 'block';
     _fs = { id: 'fs-' + now, blockId: blockId, mode: mode, running: true, phase: 'work', segStart: now, phaseAcc: 0, accMs: 0, cycles: 0, startedAt: now, beat: now };
-    _fsSummary = null; _fsMiss = 0;
+    _fsSummary = null; _fsMiss = 0; _fsParked = 0;
+    const rc = _el('#tm-fs-recall'); if (rc) rc.value = '';
     _fsPersist(); _fsEnsureTimer(); _renderFocus();
     return true;
   }
@@ -4772,8 +4899,13 @@ const timeManagementModule = (function () {
     _fs = null; _fsPersist();
     if (b && ms >= FS_MIN_MS) {
       b.focusMs = _clamp((b.focusMs || 0) + ms, 0, 86400000);
+      if (!Array.isArray(b.focusLog)) b.focusLog = [];
+      b.focusLog.push({ h: new Date(s.startedAt || now).getHours(), m: Math.max(1, Math.round(ms / 60000)), r: 0 });
+      if (b.focusLog.length > 8) b.focusLog = b.focusLog.slice(-8);
       _scheduleSave();
-      _fsSummary = { blockId: b.id, ms: ms };
+      _fsSummary = { blockId: b.id, ms: ms, logIdx: b.focusLog.length - 1, rating: b.focusRating || 0, recall: '', parked: _fsParked };
+      _fsParked = 0;
+      const rc = _el('#tm-fs-recall'); if (rc) rc.value = '';
       if (_sectionEl && _sectionEl.isConnected) { _renderGrid({ animate: false, scroll: false }); _updateSummary(); }
     } else {
       _fsSummary = null;
@@ -4781,6 +4913,53 @@ const timeManagementModule = (function () {
     }
     _fsSig = '';
     _renderFocus();
+  }
+  function _fsCommitDebrief(markDone) {
+    if (!_fsSummary) return;
+    const sum = _fsSummary, b = _blockById(sum.blockId);
+    const rcEl = _el('#tm-fs-recall');
+    const recall = (rcEl ? rcEl.value : (sum.recall || '')).trim().slice(0, 500);
+    const rating = _clamp(sum.rating || 0, 0, 5);
+    if (b) {
+      let dirty = false;
+      if (rating > 0) {
+        b.focusRating = rating;
+        if (Array.isArray(b.focusLog) && b.focusLog[sum.logIdx]) b.focusLog[sum.logIdx].r = rating;
+        dirty = true;
+      }
+      if (recall) {
+        const now = new Date();
+        const stamp = _pad(now.getHours()) + ':' + _pad(now.getMinutes()) + (rating ? ' · ★' + rating + '/5' : '');
+        const entry = '<p><strong>Recall (' + _esc(stamp) + '):</strong> ' + _esc(recall).replace(/\n+/g, '<br>') + '</p>';
+        b.subtitle = _sanitizeHtml((b.subtitle || '') + entry);
+        dirty = true;
+      }
+      if (dirty) _scheduleSave();
+      if (markDone && !b.done) _habToggleDone(b.id);
+      else if (dirty && _sectionEl && _sectionEl.isConnected) { _renderGrid({ animate: false, scroll: false }); _updateSummary(); }
+      _toast(markDone ? 'Debrief saved & block completed' : 'Debrief saved to block notes');
+    }
+    if (rcEl) rcEl.value = '';
+    _fsSummary = null; _fsSig = '';
+    _renderFocus();
+  }
+  function _fsParkSubmit(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const inp = _el('#tm-fs-park-input');
+    if (!inp) return;
+    const raw = inp.value.trim();
+    if (!raw) return;
+    const n = _ibxAddMany([raw]);
+    if (n > 0) {
+      _fsParked++;
+      if (_fsSummary) _fsSummary.parked = (_fsSummary.parked || 0) + 1;
+      inp.value = '';
+      const box = _el('#hub-tm-fs-park');
+      if (box) { box.classList.add('is-parked'); setTimeout(function () { box.classList.remove('is-parked'); }, 650); }
+      _fsSig = '';
+      _fsPaint();
+      _toast('Parked to Inbox — stay in flow');
+    }
   }
   /** After a reload: pick the session up again, paused if the page was closed for a while. */
   function _fsRestore() {
@@ -4890,7 +5069,13 @@ const timeManagementModule = (function () {
     const clock = _el('#hub-tm-fs-clock'), tEl = _el('#hub-tm-fs-time'), sub = _el('#hub-tm-fs-sub');
     clock.classList.toggle('hub-tm-hidden', !s);
     box.classList.toggle('is-break', !!s && s.phase === 'break');
-    let sig, modesHtml = '', quickHtml = '', actHtml = '', note = '';
+    const debrief = _el('#hub-tm-fs-debrief'), ratesEl = _el('#hub-tm-fs-rates'), parkBadge = _el('#tm-fs-park-badge');
+    const parkCount = s ? _fsParked : (_fsSummary ? (_fsSummary.parked || _fsParked) : _fsParked);
+    if (parkBadge) {
+      parkBadge.textContent = parkCount + ' parked';
+      parkBadge.classList.toggle('hub-tm-hidden', !parkCount);
+    }
+    let sig, modesHtml = '', quickHtml = '', actHtml = '', note = '', ratesHtml = '', showDebrief = false;
     const btn = function (act, label, cls, v) { return '<button type="button" class="hub-tm-btn ' + (cls || 'hub-tm-btn--outline') + '" data-fs="' + act + '"' + (v !== undefined ? ' data-v="' + v + '"' : '') + '>' + label + '</button>'; };
     if (s) {
       const L = _fsPhaseLen(s);
@@ -4900,9 +5085,18 @@ const timeManagementModule = (function () {
       actHtml = (s.running ? btn('pause', 'Pause') : btn('resume', 'Resume', 'hub-tm-btn--primary')) + (s.phase === 'break' ? btn('skip', 'Skip break') : '') + btn('stop', 'Stop &amp; save', 'hub-tm-btn--danger');
     } else if (_fsSummary) {
       const b = _blockById(_fsSummary.blockId);
-      sig = 'sum|' + _fsSummary.blockId + '|' + _fsSummary.ms + '|' + (b && b.done);
-      note = 'Focused ' + _fmtDur(Math.max(1, Math.round(_fsSummary.ms / 60000))) + (b ? ' on “' + _esc(b.title || _tagOrFallback(b.tagId).label) + '” · ' + _fmtDur(Math.round((b.focusMs || 0) / 60000)) + ' in total' : '');
-      actHtml = (b && !b.done ? btn('sum-done', 'Mark block done', 'hub-tm-btn--primary') : '') + btn('sum-close', 'Another session');
+      showDebrief = !!b;
+      sig = 'sum|' + _fsSummary.blockId + '|' + _fsSummary.ms + '|' + (b && b.done) + '|' + (_fsSummary.parked || 0);
+      note = 'Focused ' + _fmtDur(Math.max(1, Math.round(_fsSummary.ms / 60000))) + (b ? ' on “' + _esc(b.title || _tagOrFallback(b.tagId).label) + '” · ' + _fmtDur(Math.round((b.focusMs || 0) / 60000)) + ' total' : '') + (_fsSummary.parked ? ' · ' + _fsSummary.parked + ' parked' : '');
+      if (ratesEl) {
+        ratesHtml = FS_RATES.map(function (r) {
+          const on = _fsSummary.rating === r[0];
+          return '<button type="button" class="hub-tm-fs-rate' + (on ? ' is-on' : '') + '" data-fs="rate" data-v="' + r[0] + '" aria-pressed="' + on + '"><b>' + r[0] + '</b><span>' + r[1] + '</span></button>';
+        }).join('');
+      }
+      actHtml = (b && !b.done ? btn('debrief-done', 'Save &amp; mark done', 'hub-tm-btn--primary') : '') +
+        (b ? btn('debrief-save', b.done ? 'Save debrief' : 'Save note', b.done ? 'hub-tm-btn--primary' : 'hub-tm-btn--outline') : '') +
+        btn('sum-close', b ? 'Skip' : 'Another session');
     } else {
       const sg = _fsSuggest();
       sig = 'idle|' + sg.kind + '|' + (sg.b ? sg.b.id : '') + '|' + (sg.mins || '') + '|' + _fsMode + '|' + _fsQuick + '|' + (sg.next ? sg.next.id : '');
@@ -4917,6 +5111,14 @@ const timeManagementModule = (function () {
         actHtml = btn('start-quick', 'Quick focus · ' + _fsQuick + ' min', 'hub-tm-btn--primary');
       } else {
         actHtml = btn('start', sg.kind === 'early' ? 'Start early · in ' + _fmtDur(sg.mins) : 'Start focus', 'hub-tm-btn--primary');
+      }
+    }
+    if (debrief) debrief.classList.toggle('hub-tm-hidden', !showDebrief);
+    if (ratesEl && showDebrief) {
+      const rateSig = String(_fsSummary ? _fsSummary.rating : 0);
+      if (ratesEl.getAttribute('data-rsig') !== rateSig) {
+        ratesEl.setAttribute('data-rsig', rateSig);
+        ratesEl.innerHTML = ratesHtml;
       }
     }
     if (sig !== _fsSig) {                                        // rebuild controls only when something changed
@@ -4942,9 +5144,18 @@ const timeManagementModule = (function () {
     else if (act === 'resume') _fsResume();
     else if (act === 'skip') _fsSkipBreak();
     else if (act === 'stop') _fsStop();
+    else if (act === 'rate') {
+      if (!_fsSummary) return;
+      const n = clampRating(v);
+      _fsSummary.rating = _fsSummary.rating === n ? 0 : n;
+      _fsPaint();
+    }
+    else if (act === 'debrief-done') _fsCommitDebrief(true);
+    else if (act === 'debrief-save') _fsCommitDebrief(false);
     else if (act === 'sum-done') { if (_fsSummary) _habToggleDone(_fsSummary.blockId); _fsSig = ''; _renderFocus(); }
-    else if (act === 'sum-close') { _fsSummary = null; _fsSig = ''; _fsPaint(); }
+    else if (act === 'sum-close') { const rc = _el('#tm-fs-recall'); if (rc) rc.value = ''; _fsSummary = null; _fsSig = ''; _fsPaint(); }
   }
+  function clampRating(v) { return _clamp(parseInt(v, 10) || 0, 0, 5); }
 
   /* ============================================================
      SET TIME  ·  v2 "Schedule builder"

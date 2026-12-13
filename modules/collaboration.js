@@ -55,9 +55,91 @@ const collaborationModule = (function () {
   var FORM_KEY = 'hub_collab_form';
   var WRECAP_KEY = 'hub_collab_wrecap_v1';
   var UNDO_MS = 5 * 60 * 1000;                    // hoàn tác check-in trong 5 phút
-  var DEFAULT_CFG = { maxHearts: 5, regenDays: 7, cutoff: 4, challenge: true, quest: 'random' };   // cutoff = giờ chốt ngày (04:00 sáng)
+  var DEFAULT_REGEN = { mode: 'streak', days: 7, everyMonths: 1, monthlyAmount: 1 };   // monthlyAmount: 0 = hồi đầy tim
+  var DEFAULT_PENALTIES = { enabled: false, effectiveFrom: '', currency: 'đ', vlateMins: 60, rules: [] };
+  var DEFAULT_CFG = { maxHearts: 5, regenDays: 7, regen: DEFAULT_REGEN, penalties: DEFAULT_PENALTIES, cutoff: 4, challenge: true, quest: 'random' };   // cutoff = giờ chốt ngày (04:00 sáng)
   var HEART_CHOICES = [3, 5, 7, 10];
   var REGEN_CHOICES = [3, 5, 7, 14];
+  var MONTHLY_CYCLE_CHOICES = [1, 2, 3, 6];
+  var VLATE_CHOICES = [30, 60, 90, 120];
+  var PENALTY_EVENTS = ['miss', 'late30', 'late60', 'late', 'vlate', 'ko', 'void'];
+  var PENALTY_PERIODS = ['each', 'week', 'month', 'all'];
+  var PENALTY_MODES = ['from', 'every', 'once'];
+  var MAX_PENALTY_RULES = 8;
+
+  function clampInt(v, lo, hi, fb) {
+    var n = parseInt(v, 10);
+    if (!isFinite(n)) return fb;
+    return Math.max(lo, Math.min(hi, n));
+  }
+  function normRegen(raw, legacyDays) {
+    var d = clampInt(raw && raw.days != null ? raw.days : legacyDays, 1, 60, DEFAULT_CFG.regenDays);
+    if (!raw || typeof raw !== 'object') return { mode: 'streak', days: d, everyMonths: 1, monthlyAmount: 1 };
+    var mode = (raw.mode === 'monthly' || raw.mode === 'streak' || raw.mode === 'both') ? raw.mode : 'streak';
+    return { mode: mode, days: d, everyMonths: clampInt(raw.everyMonths, 1, 12, 1), monthlyAmount: clampInt(raw.monthlyAmount, 0, 15, 1) };
+  }
+  function normPenaltyRule(x, idx) {
+    x = x && typeof x === 'object' ? x : {};
+    var ev = PENALTY_EVENTS.indexOf(x.event) >= 0 ? x.event : 'late';
+    var pr = PENALTY_PERIODS.indexOf(x.period) >= 0 ? x.period : 'month';
+    var md = pr === 'each' ? 'from' : ((x.mode === 'every' || x.mode === 'once' || x.mode === 'from') ? x.mode : 'from');
+    return {
+      id: String(x.id || ('r' + (idx + 1))).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || ('r' + (idx + 1)),
+      event: ev,
+      period: pr,
+      allow: pr === 'each' ? 0 : clampInt(x.allow, 0, 20, 0),
+      mode: md,
+      hearts: ev === 'ko' ? 0 : clampInt(x.hearts, 0, 5, 0),
+      amount: clampInt(x.amount, 0, 100000000, 0),
+      task: String(x.task || '').trim().slice(0, 60)
+    };
+  }
+  function normPenalties(raw) {
+    if (!raw || typeof raw !== 'object') return { enabled: false, effectiveFrom: '', currency: 'đ', vlateMins: 60, rules: [] };
+    var rules = Array.isArray(raw.rules) ? raw.rules.slice(0, MAX_PENALTY_RULES).map(normPenaltyRule) : [];
+    return {
+      enabled: raw.enabled === true,
+      effectiveFrom: /^\d{4}-\d{2}-\d{2}$/.test(raw.effectiveFrom || '') ? raw.effectiveFrom : '',
+      currency: String(raw.currency == null ? 'đ' : raw.currency).trim().slice(0, 8) || 'đ',
+      vlateMins: clampInt(raw.vlateMins, 15, 240, 60),
+      rules: rules
+    };
+  }
+  function normCfg(r) {
+    r = r && typeof r === 'object' ? r : {};
+    var regen = normRegen(r.regenCfg || r.regen, r.regenDays);
+    return {
+      maxHearts: clampInt(r.maxHearts, 1, 15, DEFAULT_CFG.maxHearts),
+      regenDays: regen.days,
+      regen: regen,
+      penalties: normPenalties(r.penalties),
+      cutoff: r.cutoff == null ? DEFAULT_CFG.cutoff : r.cutoff,
+      challenge: r.challenge === true,
+      quest: r.quest === 'random' || r.quest === 'owner' ? r.quest : 'off'
+    };
+  }
+  function penaltyPresetRules(kind) {
+    if (kind === 'streak') return [
+      { id: 'r1', event: 'late30', period: 'month', allow: 3, mode: 'from', hearts: 1, amount: 0, task: '' },
+      { id: 'r2', event: 'vlate', period: 'month', allow: 1, mode: 'every', hearts: 1, amount: 0, task: '' },
+      { id: 'r3', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 20000, task: '' }
+    ];
+    if (kind === 'standard') return [
+      { id: 'r1', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 20000, task: '' },
+      { id: 'r2', event: 'late', period: 'month', allow: 2, mode: 'from', hearts: 1, amount: 10000, task: '' },
+      { id: 'r3', event: 'vlate', period: 'month', allow: 1, mode: 'from', hearts: 1, amount: 15000, task: '' }
+    ];
+    if (kind === 'hearts') return [
+      { id: 'r1', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 0, task: '' },
+      { id: 'r2', event: 'late', period: 'week', allow: 2, mode: 'from', hearts: 1, amount: 0, task: '' },
+      { id: 'r3', event: 'vlate', period: 'month', allow: 1, mode: 'from', hearts: 1, amount: 0, task: '' }
+    ];
+    return [
+      { id: 'r1', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 0, task: L('Bao nước / cà phê nhóm', 'Buy drinks for the group') },
+      { id: 'r2', event: 'late', period: 'month', allow: 2, mode: 'from', hearts: 0, amount: 0, task: L('Chống đẩy 20 cái quay clip', 'Record 20 push-ups') },
+      { id: 'r3', event: 'ko', period: 'each', allow: 0, mode: 'from', hearts: 0, amount: 0, task: L('Khao cả phòng 1 chầu', 'Treat the whole room') }
+    ];
+  }
   var FREQ = { daily: 'Mỗi ngày', weekdays: 'Thứ 2 – Thứ 6' };
   var FREQ_EN = { daily: 'Every day', weekdays: 'Mon – Fri' };
   function freqLabel(k) { return isEn() ? (FREQ_EN[k] || FREQ[k] || k) : (FREQ[k] || k); }
@@ -172,22 +254,35 @@ const collaborationModule = (function () {
     base.setHours(h, m, 0, 0);
     return base.getTime();
   }
-  function lateBucketLabel(mins, tier) {
+  function roomVlateMins(cfg) { return cfg && cfg.penalties ? clampInt(cfg.penalties.vlateMins, 15, 240, 60) : 60; }
+  function vlateThresholdLabel(cfgOrMins) {
+    var m = typeof cfgOrMins === 'number' ? clampInt(cfgOrMins, 15, 240, 60) : roomVlateMins(cfgOrMins);
+    return m % 60 === 0 ? ((m / 60) + L('H', 'h')) : (m + L('p', 'm'));
+  }
+  function lateBucketLabel(mins, tier, vlateMins) {
     if (tier === 'ok') return '';
     if (mins <= 0) return L('muộn', 'late');
-    if (mins <= 30) return L('muộn <30p', 'late <30m');
-    if (mins <= 60) return L('muộn <1H', 'late <1h');
-    var h = Math.floor(mins / 60);
-    return L('muộn >', 'late >') + (h < 1 ? 1 : h) + L('H', 'h');
+    var lim = clampInt(vlateMins, 15, 240, 60);
+    if (mins <= 30 && lim >= 30) return L('muộn <30p', 'late <30m');
+    if (mins <= lim) {
+      if (lim === 60) return L('muộn <1H', 'late <1h');
+      return L('muộn ≤', 'late ≤') + vlateThresholdLabel(lim);
+    }
+    if (lim === 60) {
+      var h = Math.floor(mins / 60);
+      return L('muộn >', 'late >') + (h < 1 ? 1 : h) + L('H', 'h');
+    }
+    return L('muộn >', 'late >') + vlateThresholdLabel(lim);
   }
-  function lateInfo(ci, commit, date, cutoff) {
+  function lateInfo(ci, commit, date, cutoff, vlateMins) {
     if (!ci) return null;
+    var lim = clampInt(vlateMins, 15, 240, 60);
     var tm = commit && commit.target ? targetMs(date, commit.target, cutoff) : 0;
     if (tm && ci.at > tm) {
       var diff = ci.at - tm;
       var mins = Math.max(1, Math.ceil(diff / 60000));
-      var tier = diff > 3600000 ? 'vlate' : 'late';
-      return { tier: tier, mins: mins, label: lateBucketLabel(mins, tier), target: commit.target };
+      var tier = diff > lim * 60000 ? 'vlate' : 'late';
+      return { tier: tier, mins: mins, label: lateBucketLabel(mins, tier, lim), target: commit.target };
     }
     if (!tm && ci.late) return { tier: 'late', mins: 0, label: L('muộn', 'late'), target: '' };
     return { tier: 'ok', mins: 0, label: '', target: (commit && commit.target) || '' };
@@ -288,28 +383,179 @@ const collaborationModule = (function () {
     (member.commits || []).forEach(function (c) { if (!s || c.from < s) s = c.from; });
     return s;
   }
-  /** Phát lại toàn bộ lịch sử → tim, streak, kỷ lục, số lần KO, và dải ngày (ok / late / vlate / miss / ko / rest / today). */
-  function replay(member, done, today, cfg) {
+  function monthDiff(ymA, ymB) {
+    return (+ymB.slice(0, 4) - +ymA.slice(0, 4)) * 12 + (+ymB.slice(5, 7) - +ymA.slice(5, 7));
+  }
+  function fmtFund(amount, currency) {
+    var n = Math.round(Number(amount) || 0), cur = String(currency || 'đ').trim() || 'đ';
+    var num = n.toLocaleString(isEn() ? 'en-US' : 'vi-VN');
+    return /^[a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF]{2,}$/.test(cur) || cur.charCodeAt(0) > 8500 ? (num + ' ' + cur) : (num + cur);
+  }
+  function regenSummaryShort(cfg) {
+    var rg = (cfg && cfg.regen) || normRegen(null, cfg && cfg.regenDays);
+    var mAmt = rg.monthlyAmount === 0 ? L('đầy tim', 'full hearts') : ('+' + rg.monthlyAmount + ' ' + L('tim', rg.monthlyAmount === 1 ? 'heart' : 'hearts'));
+    var mTxt = rg.everyMonths === 1 ? L('đầu mỗi tháng: ', 'monthly: ') + mAmt : fmtMsg('mỗi {m} tháng: {a}', 'every {m} mo: {a}', { m: rg.everyMonths, a: mAmt });
+    var sTxt = fmtMsg('{r} ngày liền: +1 tim', '{r}-day streak: +1 heart', { r: rg.days });
+    return rg.mode === 'monthly' ? mTxt : rg.mode === 'both' ? (mTxt + ' · ' + sTxt) : sTxt;
+  }
+  function regenSummaryLong(cfg) {
+    var rg = (cfg && cfg.regen) || normRegen(null, cfg && cfg.regenDays);
+    var mAmt = rg.monthlyAmount === 0 ? L('hồi đầy tim', 'full refill') : ('+' + rg.monthlyAmount + ' ' + L('tim', rg.monthlyAmount === 1 ? 'heart' : 'hearts'));
+    var mTxt = rg.everyMonths === 1
+      ? fmtMsg('Ngày 1 hàng tháng: {a} (tối đa {m})', 'On the 1st every month: {a} (cap {m})', { a: mAmt, m: cfg.maxHearts })
+      : fmtMsg('Ngày 1 mỗi {n} tháng: {a} (tối đa {m})', 'On the 1st every {n} months: {a} (cap {m})', { n: rg.everyMonths, a: mAmt, m: cfg.maxHearts });
+    var sTxt = fmtMsg('Mỗi {r} ngày check-in liên tiếp: +1 tim', 'Every {r} consecutive check-ins: +1 heart', { r: rg.days });
+    return rg.mode === 'monthly' ? mTxt : rg.mode === 'both' ? (mTxt + ' · ' + sTxt) : sTxt;
+  }
+  function penaltyEventLabel(ev, cfg) {
+    var vl = vlateThresholdLabel(cfg);
+    if (ev === 'miss') return L('Không check-in', 'Missed day');
+    if (ev === 'late30') return L('Đi muộn nhẹ (≤30p)', 'Slightly late (≤30m)');
+    if (ev === 'late60') return L('Đi muộn vừa (31p–1H)', 'Moderate late (31–60m)');
+    if (ev === 'late') return L('Đi muộn (≤' + vl + ')', 'Late (≤' + vl + ')');
+    if (ev === 'vlate') return L('Quá giờ (>' + vl + ')', 'Overdue (>' + vl + ')');
+    if (ev === 'ko') return L('Hết tim / Vỡ streak (KO)', 'Out of hearts / KO');
+    if (ev === 'void') return L('Ảnh bị nghi ngờ hủy', 'Photo voided');
+    return ev;
+  }
+  function penaltyPeriodLabel(p) {
+    if (p === 'each') return L('mỗi lần', 'every time');
+    if (p === 'week') return L('tuần', 'week');
+    if (p === 'month') return L('tháng', 'month');
+    return L('tích lũy', 'overall');
+  }
+  function penaltyModeLabel(m) {
+    if (m === 'every') return L('Cứ mỗi N lần', 'Every N times');
+    if (m === 'once') return L('1 lần khi đạt N', 'Once at N');
+    return L('Từ lần N trở đi', 'From Nth onward');
+  }
+  function penaltyRuleSentence(r, cfg, currency) {
+    var cur = currency || (cfg && cfg.penalties && cfg.penalties.currency) || 'đ';
+    var ev = penaltyEventLabel(r.event, cfg), target = (r.allow || 0) + 1, mode = r.mode || 'from';
+    var pLbl = penaltyPeriodLabel(r.period);
+    var cond = r.period === 'each'
+      ? (ev + ' (' + L('mỗi lần', 'each time') + ')')
+      : mode === 'every'
+        ? (ev + ' · ' + fmtMsg('cứ mỗi {n} lần / {p}', 'every {n} times / {p}', { n: target, p: pLbl }))
+        : mode === 'once'
+          ? (ev + ' · ' + fmtMsg('đạt {n} lần / {p} (1 lần)', 'at {n} times / {p} (once)', { n: target, p: pLbl }))
+          : (target > 1
+              ? (ev + ' · ' + fmtMsg('từ lần {n} trở đi / {p}', 'from #{n} onward / {p}', { n: target, p: pLbl }))
+              : (ev + ' (' + L('theo ' + pLbl, 'per ' + pLbl) + ')'));
+    var eff = [];
+    if (r.hearts > 0 && r.event !== 'ko') eff.push('−' + r.hearts + ' ♥');
+    if (r.amount > 0) eff.push('+' + fmtFund(r.amount, cur));
+    if (r.task) eff.push('📝 ' + esc(r.task));
+    if (!eff.length) eff.push(r.event === 'miss' || r.event === 'void' ? L('theo luật tim phòng', 'room heart rule') : L('chỉ ghi nhận', 'log only'));
+    return cond + ' ➔ ' + eff.join(' · ');
+  }
+  /** Phát lại toàn bộ lịch sử → tim, streak, kỷ lục, số lần KO, dải ngày, mốc hồi tim và biên bản phạt. */
+  function replay(member, done, today, cfg, voidMap) {
     var max = cfg.maxHearts, hearts = max, streak = 0, best = 0, run = 0, kos = 0, log = [], d = startOf(member);
-    function hit() { streak++; if (streak > best) best = streak; run++; if (run % cfg.regenDays === 0 && hearts < max) hearts++; }
-    function doneCode(day) {
-      var ci = done[day] && typeof done[day] === 'object' ? done[day] : null;
-      var li = ci ? lateInfo(ci, commitAt(member, day), day, cfg.cutoff) : null;
-      return [day, li ? li.tier : 'ok', ci];
+    var rg = (cfg && cfg.regen) || normRegen(null, cfg && cfg.regenDays);
+    var pen = (cfg && cfg.penalties) || DEFAULT_PENALTIES;
+    var vlateM = pen.vlateMins || 60;
+    var startYm = d ? monthKey(d) : '', prevYm = startYm;
+    var penalties = [], penByDay = {}, regens = [], regenByDay = {}, counts = {};
+
+    function checkMonthlyRegen(day) {
+      var curYm = monthKey(day);
+      if (prevYm && curYm !== prevYm && (rg.mode === 'monthly' || rg.mode === 'both')) {
+        var md = monthDiff(startYm, curYm);
+        if (md > 0 && md % rg.everyMonths === 0) {
+          var beforeH = hearts;
+          hearts = rg.monthlyAmount === 0 ? max : Math.min(max, hearts + rg.monthlyAmount);
+          if (hearts > beforeH) {
+            var rec = { date: day, gained: hearts - beforeH, full: rg.monthlyAmount === 0, kind: 'monthly' };
+            regens.push(rec);
+            (regenByDay[day] = regenByDay[day] || []).push(rec);
+          }
+        }
+      }
+      prevYm = curYm;
     }
+
+    function applyPenaltyEvent(evType, day) {
+      if (!pen.enabled || !pen.rules || !pen.rules.length) return { heartSum: 0, heartMax: 0 };
+      if (pen.effectiveFrom && day < pen.effectiveFrom) return { heartSum: 0, heartMax: 0 };
+      var heartSum = 0, heartMax = 0;
+      for (var ri = 0; ri < pen.rules.length; ri++) {
+        var rl = pen.rules[ri];
+        if (!rl || rl.event !== evType) continue;
+        var pkey = rl.period === 'each' ? day : rl.period === 'week' ? mondayOf(day) : rl.period === 'month' ? monthKey(day) : 'all';
+        var ck = ri + '|' + pkey;
+        counts[ck] = (counts[ck] || 0) + 1;
+        var allow = rl.period === 'each' ? 0 : (rl.allow || 0);
+        var target = allow + 1, rMode = rl.period === 'each' ? 'from' : (rl.mode || 'from');
+        var matched = rMode === 'every' ? (counts[ck] % target === 0)
+                    : rMode === 'once'  ? (counts[ck] === target)
+                    : (counts[ck] >= target);
+        if (matched) {
+          var hl = evType === 'ko' ? 0 : (rl.hearts || 0);
+          var amt = rl.amount || 0;
+          var rec = { date: day, event: evType, ruleId: rl.id, nth: counts[ck], allow: allow, target: target, mode: rMode, period: rl.period, hearts: hl, amount: amt, task: rl.task || '' };
+          penalties.push(rec);
+          (penByDay[day] = penByDay[day] || []).push(rec);
+          if (hl > 0) { heartSum += hl; if (hl > heartMax) heartMax = hl; }
+        }
+      }
+      return { heartSum: heartSum, heartMax: heartMax };
+    }
+
+    function hit(day) {
+      streak++; if (streak > best) best = streak; run++;
+      if ((rg.mode === 'streak' || rg.mode === 'both') && rg.days > 0 && run % rg.days === 0 && hearts < max) {
+        hearts++;
+        var rec = { date: day, gained: 1, full: false, kind: 'streak' };
+        regens.push(rec);
+        (regenByDay[day] = regenByDay[day] || []).push(rec);
+      }
+    }
+
+    function checkInDay(day) {
+      hit(day);
+      var ci = done[day] && typeof done[day] === 'object' ? done[day] : null;
+      var li = ci ? lateInfo(ci, commitAt(member, day), day, cfg.cutoff, vlateM) : null;
+      var tier = li ? li.tier : 'ok';
+      var mins = li ? (li.mins || 0) : 0;
+      if (tier === 'late' || tier === 'vlate') {
+        var evs = [tier];
+        if (mins > 0 && mins <= 30) evs.push('late30');
+        else if (mins > 30 && mins <= 60) evs.push('late60');
+        var heartSum = 0;
+        evs.forEach(function (ev) { heartSum += applyPenaltyEvent(ev, day).heartSum; });
+        if (heartSum > 0) {
+          hearts -= heartSum;
+          if (hearts <= 0) {
+            streak = 0; hearts = max; kos++; run = 0;
+            applyPenaltyEvent('ko', day);
+            return [day, 'ko', ci];
+          }
+        }
+      }
+      return [day, tier, ci];
+    }
+
     while (d && d < today) {
+      checkMonthlyRegen(d);
       if (!scheduled(member, d)) log.push([d, 'rest']);
-      else if (done[d]) { hit(); log.push(doneCode(d)); }
+      else if (done[d]) log.push(checkInDay(d));
       else {
-        hearts--; run = 0;
-        if (hearts <= 0) { streak = 0; hearts = max; kos++; log.push([d, 'ko']); } else log.push([d, 'miss']);
+        var isVoid = !!(voidMap && voidMap[d]);
+        var hasVoidRule = !!(isVoid && pen.enabled && pen.rules && pen.rules.some(function (x) { return x && x.event === 'void'; }));
+        var pr = applyPenaltyEvent(hasVoidRule ? 'void' : 'miss', d);
+        var loss = Math.max(1, pr.heartMax);
+        hearts -= loss; run = 0;
+        if (hearts <= 0) { streak = 0; hearts = max; kos++; applyPenaltyEvent('ko', d); log.push([d, 'ko']); }
+        else log.push([d, 'miss']);
       }
       d = addDays(d, 1);
     }
+    if (today) checkMonthlyRegen(today);
     var on = !!d && scheduled(member, today), doneToday = !!done[today];
-    if (on && doneToday) hit();
-    log.push(!on ? [today, 'rest'] : doneToday ? doneCode(today) : [today, 'today']);
-    return { hearts: hearts, max: max, streak: streak, best: best, kos: kos, log: log, todayOn: on, todayDone: doneToday, run: run };
+    if (on && doneToday) log.push(checkInDay(today));
+    else log.push(!on ? [today, 'rest'] : [today, 'today']);
+    return { hearts: hearts, max: max, streak: streak, best: best, kos: kos, log: log, todayOn: on, todayDone: doneToday, run: run, penalties: penalties, penByDay: penByDay, regens: regens, regenByDay: regenByDay };
   }
   /** Chuỗi chung: một ngày "đạt" khi MỌI người có lịch hôm đó đều check-in; ngày không ai có lịch thì bỏ qua. */
   function groupStreak(members, doneBy, today) {
@@ -502,7 +748,7 @@ const collaborationModule = (function () {
         dDue++; totDue++; pm.due++;
         if (valid) {
           dDone++; totDone++; pm.done++;
-          var li = lateInfo(ci, cm, d, room.cfg.cutoff);
+          var li = lateInfo(ci, cm, d, room.cfg.cutoff, roomVlateMins(room.cfg));
           if (li.tier === 'vlate') { dVlate++; vlateN++; pm.vlate++; pm.log.push([d, 'vlate', ci]); }
           else if (li.tier === 'late') { dLate++; lateN++; pm.late++; pm.log.push([d, 'late', ci]); }
           else { dOk++; okN++; pm.ok++; pm.log.push([d, 'ok', ci]); }
@@ -630,9 +876,30 @@ const collaborationModule = (function () {
     };
   }
 
+  function penaltySummary(room, c, ym, memberFilter) {
+    var cfg = room.cfg || DEFAULT_CFG, pen = cfg.penalties || DEFAULT_PENALTIES;
+    var cur = pen.currency || 'đ', rows = [], items = [], totAmt = 0, totCount = 0, totHearts = 0, totTasks = 0;
+    var byEv = { miss: 0, late: 0, late30: 0, late60: 0, vlate: 0, ko: 0, void: 0 };
+    (room.members || []).forEach(function (m) {
+      if (memberFilter && memberFilter !== 'all' && m.uid !== memberFilter) return;
+      var st = c.states && c.states[m.uid], list = (st && st.penalties || []).filter(function (p) { return !ym || monthKey(p.date) === ym; });
+      var amt = 0, hl = 0, tk = 0;
+      list.forEach(function (p) {
+        amt += p.amount || 0; hl += p.hearts || 0; if (p.task) tk++;
+        if (byEv[p.event] != null) byEv[p.event]++;
+        items.push({ m: m, date: p.date, event: p.event, nth: p.nth, allow: p.allow, target: p.target, mode: p.mode, period: p.period, hearts: p.hearts, amount: p.amount, task: p.task });
+      });
+      totAmt += amt; totCount += list.length; totHearts += hl; totTasks += tk;
+      rows.push({ m: m, count: list.length, amount: amt, heartLoss: hl, tasks: tk, items: list.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }) });
+    });
+    rows.sort(function (a, b) { return (b.amount - a.amount) || (b.count - a.count) || (b.heartLoss - a.heartLoss) || (a.m.name < b.m.name ? -1 : 1); });
+    items.sort(function (a, b) { return (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || (b.amount - a.amount); });
+    return { ym: ym, currency: cur, enabled: !!pen.enabled, effectiveFrom: pen.effectiveFrom || '', vlateMins: pen.vlateMins || 60, totalAmount: totAmt, totalCount: totCount, totalHeartLoss: totHearts, totalTasks: totTasks, byEv: byEv, rows: rows, items: items };
+  }
+
   function computeRoom(room, nowMs) {
-    var cfg = room.cfg, today = dayKey(nowMs, cfg.cutoff), doneBy = {}, states = {}, flat = [], byUid = {}, reviews = room.reviews || [];
-    room.members.forEach(function (m) { doneBy[m.uid] = {}; byUid[m.uid] = m; });
+    var cfg = room.cfg, today = dayKey(nowMs, cfg.cutoff), doneBy = {}, voidBy = {}, states = {}, flat = [], byUid = {}, reviews = room.reviews || [], vlateM = roomVlateMins(cfg);
+    room.members.forEach(function (m) { doneBy[m.uid] = {}; voidBy[m.uid] = {}; byUid[m.uid] = m; });
     Object.keys(room.checkins).forEach(function (uid) {
       Object.keys(room.checkins[uid]).forEach(function (date) {
         var ci = room.checkins[uid][date];
@@ -643,19 +910,21 @@ const collaborationModule = (function () {
     flat.forEach(function (x) {
       var m = byUid[x.uid]; if (!m) return;                                          // người đã rời phòng: không còn tính
       x.name = m.name;
-      x.late = lateInfo(x.ci, commitAt(m, x.date), x.date, cfg.cutoff);
+      x.late = lateInfo(x.ci, commitAt(m, x.date), x.date, cfg.cutoff, vlateM);
       x.j = judge(x, room.members, reviews, nowMs);
       x.dup = dups[x.uid + '|' + x.date] || null;
       if (!x.j.voided) doneBy[x.uid][x.date] = x.ci;                                 // giữ ci object để replay() tính đúng 3 mức muộn; bị hủy → coi như lỡ ngày
+      else voidBy[x.uid][x.date] = true;
       all.push(x); by[x.uid + '|' + x.date] = x;
     });
-    room.members.forEach(function (m) { states[m.uid] = replay(m, doneBy[m.uid], today, cfg); });
+    room.members.forEach(function (m) { states[m.uid] = replay(m, doneBy[m.uid], today, cfg, voidBy[m.uid]); });
     all.sort(function (a, b) { return b.at - a.at; });
     var from = addDays(today, -7);
     var alerts = all.filter(function (x) { return x.date >= from && (x.j.voided || x.dup || (x.j.sus && x.j.open)); }).slice(0, 6);
     var res = { today: today, states: states, group: groupStreak(room.members, doneBy, today), feed: all.slice(0, 8), all: all, allFeed: all, by: by, alerts: alerts };
     res.quest = questSummary(room, all, by, today, cfg);
     res.weekly = weeklySummary(room, res, lastWeekStart(today));
+    res.monthPot = penaltySummary(room, res, monthKey(today), 'all');
     return res;
   }
 
@@ -741,7 +1010,7 @@ const collaborationModule = (function () {
           st.checkins.forEach(function (c) { (co[c.uid] = co[c.uid] || {})[c.date] = { at: ms(c.at), sec: c.at && typeof c.at.seconds === 'number' ? c.at.seconds : 0, note: c.note || '', late: !!c.late, hasPhoto: !!c.hasPhoto, ch: c.ch || '', ph: c.ph || '', pm: c.pm || '', mode: c.photoMode || 'all', qid: c.qid || '', qt: c.qt || '' }; });
           cb({ id: id, name: r.name, code: r.code, ownerUid: r.ownerUid, deleting: !!r.deleting,
             joinOpen: r.joinOpen !== false, maxMembers: r.maxMembers || LEGACY_MAX_MEMBERS, invite: st.invite,
-            cfg: { maxHearts: r.maxHearts || DEFAULT_CFG.maxHearts, regenDays: r.regenDays || DEFAULT_CFG.regenDays, cutoff: r.cutoff == null ? DEFAULT_CFG.cutoff : r.cutoff, challenge: r.challenge === true, quest: r.quest === 'random' || r.quest === 'owner' ? r.quest : 'off' },
+            cfg: normCfg(r),
             members: st.members, checkins: co, nudges: st.nudges, reviews: st.reviews, quests: st.quests });
         }
         function fail(e) { cb(null, e); }
@@ -803,7 +1072,12 @@ const collaborationModule = (function () {
       },
       nudge: function (id, to, date) { return rRef(id).collection('nudges').doc(me.uid + '_' + to + '_' + date).set({ from: me.uid, to: to, date: date, at: FV.serverTimestamp() }); },
       setCfg: function (id, cfg) {
-        var u = { maxHearts: cfg.maxHearts, regenDays: cfg.regenDays, challenge: !!cfg.challenge };
+        var nc = normCfg(cfg);
+        var u = {
+          maxHearts: nc.maxHearts, regenDays: nc.regen.days, challenge: nc.challenge,
+          regenCfg: { mode: nc.regen.mode, days: nc.regen.days, everyMonths: nc.regen.everyMonths, monthlyAmount: nc.regen.monthlyAmount },
+          penalties: nc.penalties
+        };
         if (cfg.quest === 'random' || cfg.quest === 'owner' || cfg.quest === 'off') u.quest = cfg.quest;
         return rRef(id).update(u);
       },
@@ -1135,7 +1409,7 @@ const collaborationModule = (function () {
       '<button type="button" class="hub-collab-rtab" role="tab" aria-selected="' + inArc + '" data-act="room-tab" data-rtab="archive">' + L('Kho nhật ký', 'Archive') + ' <span class="hub-collab-rtab-n">' + c.allFeed.length + '</span></button></div>';
 
     var content = inArc
-      ? viewArchive(room, c, members, me, nudgedBy)
+      ? viewArchive(room, c, members, me, nudgedBy, isOwner)
       : (pend.length ? reviewBanner(pend) : '') + groupHtml(g) + questHtml(room, c, me) + (c.weekly && c.weekly.hasData ? weeklyRecapHtml(room, c, { inArchive: false }) : '') + meHtml(mine, room, c, now) + alertsHtml(c, me) +
         '<h3 class="hub-collab-h3 hub-collab-h3--gap">' + L('Cả phòng hôm nay', 'Everyone today') + '</h3><div class="hub-collab-members">' +
           members.map(function (m) { return memberHtml(m, room, c, me, nudgedBy); }).join('') + '</div>' +
@@ -1143,14 +1417,28 @@ const collaborationModule = (function () {
           '<button type="button" class="hub-collab-btn is-ghost hub-collab-arc-jump" data-act="room-tab" data-rtab="archive">' + L('Mở kho nhật ký →', 'Open archive →') + '</button></div>' +
         feedHtml(c);
 
-    var subRule = fmtMsg('{n} thành viên · lỡ 1 ngày: −1 tim · hết tim: mất streak · {r} ngày check-in liền: +1 tim',
-      '{n} members · miss 1 day: −1 heart · 0 hearts: streak lost · {r}-day streak: +1 heart',
-      { n: room.members.length, r: cfg.regenDays });
+    var potChip = '';
+    if (cfg.penalties && cfg.penalties.enabled) {
+      var pot = c.monthPot || penaltySummary(room, c, monthKey(today), 'all');
+      var potCls = pot.totalCount === 0 ? 'is-clean' : (pot.totalAmount > 0 ? 'is-hot' : 'is-active');
+      var mNum = +monthKey(today).slice(5);
+      var potVal = pot.totalAmount > 0
+        ? (L('Quỹ T' + mNum + ': ', 'M' + mNum + ' Pot: ') + fmtFund(pot.totalAmount, pot.currency))
+        : (pot.totalCount > 0 ? (L('T' + mNum + ': ', 'M' + mNum + ': ') + pot.totalCount + ' ' + L('phạt', 'pen.')) : L('Phạt & Quỹ: 0', 'Pot: 0'));
+      potChip = '<button type="button" class="hub-collab-potchip ' + potCls + '" data-act="open-penalties" title="' + L('Xem chi tiết Phạt & Quỹ tháng này', 'View monthly Penalties & Pot') + '">' +
+        '<span class="hub-collab-potchip-ico" aria-hidden="true">⚖</span><span class="hub-collab-potchip-val">' + esc(potVal) + '</span></button>';
+    }
+    var penRuleNote = (cfg.penalties && cfg.penalties.enabled && cfg.penalties.rules.length)
+      ? (' · ⚖ ' + cfg.penalties.rules.length + ' ' + L('luật phạt', cfg.penalties.rules.length === 1 ? 'penalty rule' : 'penalty rules'))
+      : '';
+    var subRule = fmtMsg('{n} thành viên · lỡ 1 ngày: −1 tim · {rg}{pn}',
+      '{n} members · miss 1 day: −1 heart · {rg}{pn}',
+      { n: room.members.length, rg: regenSummaryShort(cfg), pn: penRuleNote });
     return '<header class="hub-collab-header hub-collab-header--room">' +
         '<button type="button" class="hub-collab-btn is-ghost" data-act="back" aria-label="' + L('Về sảnh', 'Back to lobby') + '">' + L('‹ Sảnh', '‹ Lobby') + '</button>' +
         '<div class="hub-collab-roomhead"><h2 class="hub-collab-title">' + esc(room.name) + '</h2>' +
           '<p class="hub-collab-subtitle">' + subRule + '</p></div>' +
-        '<div class="hub-collab-headacts"><button type="button" class="hub-collab-chipbtn" data-act="copy" title="' + L('Chép mã mời', 'Copy invite code') + '">' + esc(room.code) + '</button>' +
+        '<div class="hub-collab-headacts">' + potChip + '<button type="button" class="hub-collab-chipbtn" data-act="copy" title="' + L('Chép mã mời', 'Copy invite code') + '">' + esc(room.code) + '</button>' +
           '<button type="button" class="hub-collab-btn" data-act="dlg" data-dlg="manage">' + (isOwner ? L('Quản lý', 'Manage') : L('Thành viên', 'Members')) + '</button>' +
           '<button type="button" class="hub-collab-btn" data-act="dlg" data-dlg="settings">' + L('Cài đặt', 'Settings') + '</button></div></header>' +
       roomBanners(room, isOwner) +
@@ -1250,7 +1538,7 @@ const collaborationModule = (function () {
   }
   function meHtml(mine, room, c, now) {
     var st = c.states[mine.uid], cm = curCommit(mine, c.today), cfg = room.cfg, ci = (room.checkins[mine.uid] || {})[c.today], it = c.by[mine.uid + '|' + c.today], body;
-    var li = ci ? lateInfo(ci, cm, c.today, cfg.cutoff) : null, voided = !!(it && it.j.voided);
+    var li = ci ? lateInfo(ci, cm, c.today, cfg.cutoff, roomVlateMins(cfg)) : null, voided = !!(it && it.j.voided);
     if (!st.todayOn) body = '<p class="hub-collab-rest">' + L('Hôm nay không có lịch cho cam kết này — nghỉ ngơi nhé.', 'No session scheduled for today — enjoy your rest day.') + '</p>';
     else if (ci) {
       var canUndo = now - ci.at < UNDO_MS && !(it && (it.j.sus || it.j.voided));            // đã bị nghi ngờ thì không được xoá để chụp lại
@@ -1276,22 +1564,34 @@ const collaborationModule = (function () {
   function stripHtml(log, opts) {
     var padTo = opts && opts.padTo !== undefined ? opts.padTo : 28;
     var click = !!(opts && opts.click);
+    var vl = (opts && opts.vl) || vlateThresholdLabel(60);
+    var pens = (opts && opts.pens) || null, regens = (opts && opts.regens) || null, cur = (opts && opts.cur) || 'đ';
     var cells = padTo ? log.slice(-padTo) : log.slice();
     var pre = padTo ? Math.max(0, padTo - cells.length) : 0, h = '';
     for (var i = 0; i < pre; i++) h += '<i class="is-none"></i>';
     cells.forEach(function (e) {
-      var kind = e[1];
-      var lbl = kind === 'ok' ? L('đúng giờ', 'on time') : kind === 'late' ? L('muộn ≤1H', 'late ≤1h') : kind === 'vlate' ? L('muộn >1H', 'late >1h')
+      var kind = e[1], day = e[0];
+      var lbl = kind === 'ok' ? L('đúng giờ', 'on time') : kind === 'late' ? L('muộn ≤', 'late ≤') + vl : kind === 'vlate' ? L('muộn >', 'late >') + vl
         : ({ miss: L('lỡ (−1 tim)', 'missed (−1 heart)'), ko: L('lỡ — hết tim, mất streak', 'missed — out of hearts, streak lost'), rest: L('nghỉ', 'rest day'), today: L('hôm nay chưa check-in', 'pending today') }[kind] || '');
       var timeS = (kind === 'ok' || kind === 'late' || kind === 'vlate') && e[2] && e[2].at ? ' · ' + fmtTime(e[2].at) : '';
-      var tip = fmtDay(e[0]) + timeS + (lbl ? ' · ' + lbl : '');
-      h += '<i class="is-' + kind + (click ? ' is-click" data-act="arc-day" data-day="' + esc(e[0]) + '" role="button" tabindex="0' : '') + '" title="' + esc(tip) + '"></i>';
+      var extraS = '';
+      if (regens && regens[day]) {
+        var gTot = regens[day].reduce(function (s, r) { return s + (r.gained || 0); }, 0);
+        if (gTot > 0) extraS += ' · ♥ +' + gTot;
+      }
+      if (pens && pens[day]) {
+        var pAmt = pens[day].reduce(function (s, r) { return s + (r.amount || 0); }, 0);
+        extraS += ' · ⚖ ' + pens[day].length + L(' phạt', ' pen.') + (pAmt > 0 ? ' (+' + fmtFund(pAmt, cur) + ')' : '');
+      }
+      var tip = fmtDay(day) + timeS + (lbl ? ' · ' + lbl : '') + extraS;
+      h += '<i class="is-' + kind + (pens && pens[day] ? ' has-pen' : '') + (regens && regens[day] ? ' has-regen' : '') + (click ? ' is-click" data-act="arc-day" data-day="' + esc(day) + '" role="button" tabindex="0' : '') + '" title="' + esc(tip) + '"></i>';
     });
     return '<span class="hub-collab-strip"' + (click ? '' : ' aria-hidden="true"') + '>' + h + '</span>';
   }
   function memberHtml(m, room, c, me, nudgedBy) {
     var st = c.states[m.uid], cm = curCommit(m, c.today), ci = (room.checkins[m.uid] || {})[c.today], it = c.by[m.uid + '|' + c.today], isMe = m.uid === me, voided = !!(it && it.j.voided), chip;
-    var li = ci ? lateInfo(ci, cm, c.today, room.cfg.cutoff) : null;
+    var li = ci ? lateInfo(ci, cm, c.today, room.cfg.cutoff, roomVlateMins(room.cfg)) : null;
+    var penCur = (room.cfg.penalties && room.cfg.penalties.currency) || 'đ';
     if (!st.todayOn) chip = '<span class="hub-collab-status is-rest">' + L('Hôm nay nghỉ', 'Rest day') + '</span>';
     else if (ci && voided) chip = '<span class="hub-collab-status is-void">' + L('Check-in bị hủy', 'Check-in voided') + '</span>';
     else if (ci) chip = '<span class="hub-collab-status ' + lateCls(li) + '">' + lateIcon(li) + ' ' + L('Đã check-in ', 'Checked in ') + fmtTime(ci.at) + (li && li.label ? ' · ' + esc(li.label) : '') + '</span>';
@@ -1307,7 +1607,7 @@ const collaborationModule = (function () {
       '<div class="hub-collab-member-main"><div class="hub-collab-member-top"><b>' + esc(m.name) + '</b>' + (isMe ? '<span class="hub-collab-me-tag">' + L('bạn', 'you') + '</span>' : '') + chip + '</div>' +
         '<div class="hub-collab-muted">' + commitLine(cm) + '</div>' + reviewChips(it) +
         '<div class="hub-collab-vitals">' + heartsHtml(st.hearts, st.max) + '<span class="hub-collab-streak"><b>' + st.streak + '</b> ' + L('streak · kỷ lục ', 'streak · best ') + st.best + (st.kos ? ' · ' + st.kos + ' ' + L('lần KO', 'KOs') : '') + '</span>' + questChips(c, m.uid) + '</div>' +
-        stripHtml(st.log) + '</div><div class="hub-collab-member-act">' + (ci && ci.hasPhoto ? thumbHtml(m.uid, c.today, m.name, '', 'today', it) : '') + act + '</div></article>';
+        stripHtml(st.log, { pens: st.penByDay, regens: st.regenByDay, cur: penCur, vl: vlateThresholdLabel(room.cfg) }) + '</div><div class="hub-collab-member-act">' + (ci && ci.hasPhoto ? thumbHtml(m.uid, c.today, m.name, '', 'today', it) : '') + act + '</div></article>';
   }
   function feedHtml(c) {
     if (!c.feed.length) return '<p class="hub-collab-muted hub-collab-feed-empty">' + L('Chưa có ai check-in. Người đầu tiên là bạn?', 'No check-ins yet. Ready to go first?') + '</p>';
@@ -1368,7 +1668,7 @@ const collaborationModule = (function () {
         var ci = (room.checkins[m.uid] || {})[d], it = c.by[m.uid + '|' + d], voided = !!(it && it.j.voided);
         if (ci && !voided) {
           checked++;
-          var li = lateInfo(ci, commitAt(m, d), d, room.cfg.cutoff);
+          var li = lateInfo(ci, commitAt(m, d), d, room.cfg.cutoff, roomVlateMins(room.cfg));
           if (li.tier === 'vlate') vlateN++;
           else if (li.tier === 'late') lateN++;
         } else if (ci && voided) {
@@ -1414,7 +1714,7 @@ const collaborationModule = (function () {
       '<div class="hub-collab-cal-leg">' +
         '<span><i class="is-perfect"></i>' + L('Đủ &amp; đúng giờ', 'On time') + (cPerfect ? ' <em>· ' + cPerfect + '</em>' : '') + '</span>' +
         '<span><i class="is-warn"></i>' + L('Có check-in muộn', 'Has late') + (cWarn ? ' <em>· ' + cWarn + '</em>' : '') + '</span>' +
-        '<span><i class="is-bad"></i>' + L('Có bỏ lỡ / muộn &gt;1H', 'Missed / &gt;1h late') + (cBad ? ' <em>· ' + cBad + '</em>' : '') + '</span>' +
+        '<span><i class="is-bad"></i>' + L('Có bỏ lỡ / muộn &gt;', 'Missed / &gt;') + vlateThresholdLabel(room.cfg) + (cBad ? ' <em>· ' + cBad + '</em>' : '') + '</span>' +
         '<span><i class="is-part"></i>' + L('Hôm nay đang chờ', 'Pending today') + (cPart ? ' <em>· ' + cPart + '</em>' : '') + '</span>' +
       '</div></div>';
   }
@@ -1425,7 +1725,7 @@ const collaborationModule = (function () {
 
     members.forEach(function (m) {
       var cm = commitAt(m, d), due = !!cm && scheduled(m, d), ci = (room.checkins[m.uid] || {})[d], it = c.by[m.uid + '|' + d], voided = !!(it && it.j.voided);
-      var li = ci ? lateInfo(ci, cm || curCommit(m, d), d, room.cfg.cutoff) : null;
+      var li = ci ? lateInfo(ci, cm || curCommit(m, d), d, room.cfg.cutoff, roomVlateMins(room.cfg)) : null;
       if (due) {
         totDue++;
         if (ci && !voided) { totChecked++; if (li.tier === 'vlate') vlateN++; else if (li.tier === 'late') lateN++; else okN++; }
@@ -1450,7 +1750,7 @@ const collaborationModule = (function () {
         '<span class="hub-collab-apill">' + totChecked + '/' + totDue + ' ' + L('hoàn thành', 'done') + '</span>' +
         (okN ? '<span class="hub-collab-apill is-done">✓ ' + okN + ' ' + L('đúng giờ', 'on time') + '</span>' : '') +
         (lateN ? '<span class="hub-collab-apill is-late">▲ ' + lateN + ' ' + L('muộn', 'late') + '</span>' : '') +
-        (vlateN ? '<span class="hub-collab-apill is-vlate">‼ ' + vlateN + ' ' + L('&gt;1H', '&gt;1h') + '</span>' : '') +
+        (vlateN ? '<span class="hub-collab-apill is-vlate">‼ ' + vlateN + ' &gt;' + vlateThresholdLabel(room.cfg) + '</span>' : '') +
         (voidN ? '<span class="hub-collab-apill is-miss">✕ ' + voidN + ' ' + L('bị hủy', 'voided') + '</span>' : '') +
         (totDue - totChecked - voidN > 0 ? '<span class="hub-collab-apill is-miss">✕ ' + (totDue - totChecked - voidN) + ' ' + L('chưa/lỡ', 'missed') + '</span>' : '') +
       '</div></div>';
@@ -1520,7 +1820,7 @@ const collaborationModule = (function () {
         var ci = room.checkins[uid][date], entry = c && c.by[uid + '|' + date];
         if (!ci || !ci.hasPhoto) return;
         var cm = commitAt(m, date) || curCommit(m, date);
-        var li = lateInfo(ci, cm, date, room.cfg.cutoff);
+        var li = lateInfo(ci, cm, date, room.cfg.cutoff, roomVlateMins(room.cfg));
         if (!arcMatchEntry(arc, m, cm, ci, li, true, entry)) return;
         items.push({ uid: uid, name: m.name, date: date, at: ci.at, note: ci.note || '', li: li, cm: cm, entry: entry });
       });
@@ -1566,7 +1866,7 @@ const collaborationModule = (function () {
         dDue++; totDue++; pm.due++;
         if (valid) {
           dDone++; totDone++; pm.done++;
-          var li = lateInfo(ci, cm, d, room.cfg.cutoff);
+          var li = lateInfo(ci, cm, d, room.cfg.cutoff, roomVlateMins(room.cfg));
           if (li.tier === 'vlate') { vlateN++; pm.vlate++; pm.log.push([d, 'vlate', ci]); }
           else if (li.tier === 'late') { lateN++; pm.late++; pm.log.push([d, 'late', ci]); }
           else { okN++; pm.ok++; pm.log.push([d, 'ok', ci]); }
@@ -1594,22 +1894,23 @@ const collaborationModule = (function () {
       var m = ((Math.round(pm.minsSum / pm.minsCnt) % 1440) + 1440) % 1440;
       return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
     }
+    var vl = vlateThresholdLabel(room.cfg), penCur = (room.cfg.penalties && room.cfg.penalties.currency) || 'đ';
     return '<div class="hub-collab-mkpis">' +
         '<div class="hub-collab-mkpi"><span class="hub-collab-kicker">' + L('Hoàn thành', 'Completion') + '</span><b>' + rate + '%</b><small>' + ms.totDone + '/' + ms.totDue + ' ' + L('lượt', 'check-ins') + '</small></div>' +
         '<div class="hub-collab-mkpi"><span class="hub-collab-kicker">' + L('Đồng bộ cả phòng', 'Full-room sync') + '</span><b>' + ms.syncDays + '/' + ms.schedDays + '</b><small>' + L('ngày đủ 100%', '100% days') + '</small></div>' +
         '<div class="hub-collab-mkpi is-ok"><span class="hub-collab-kicker">' + L('Đúng giờ', 'On time') + '</span><b>' + onTimeRate + '%</b><small>' + ms.okN + ' ' + L('lượt', 'check-ins') + '</small></div>' +
-        '<div class="hub-collab-mkpi is-warn"><span class="hub-collab-kicker">' + L('Muộn / Lỡ', 'Late / Missed') + '</span><b>' + (ms.lateN + ms.vlateN) + ' / ' + ms.missN + '</b><small>' + ms.lateN + ' ≤1H · ' + ms.vlateN + ' &gt;1H</small></div>' +
+        '<div class="hub-collab-mkpi is-warn"><span class="hub-collab-kicker">' + L('Muộn / Lỡ', 'Late / Missed') + '</span><b>' + (ms.lateN + ms.vlateN) + ' / ' + ms.missN + '</b><small>' + ms.lateN + ' ≤' + vl + ' · ' + ms.vlateN + ' &gt;' + vl + '</small></div>' +
       '</div>' +
       (sumAll ? '<div class="hub-collab-mbar-wrap">' +
         '<div class="hub-collab-mbar-head"><span>' + L('Phân bổ trạng thái tháng', 'Monthly status breakdown') + '</span><span>' + L('Đúng giờ ', 'On time ') + ms.okN + L(' · Muộn ', ' · Late ') + (ms.lateN + ms.vlateN) + L(' · Lỡ ', ' · Missed ') + ms.missN + '</span></div>' +
         '<div class="hub-collab-mbar" aria-label="' + L('Tỉ lệ trạng thái trong tháng', 'Monthly status breakdown') + '">' +
           '<i class="is-ok" style="width:' + pct(ms.okN) + '%" title="' + L('Đúng giờ: ', 'On time: ') + ms.okN + '"></i>' +
-          '<i class="is-late" style="width:' + pct(ms.lateN) + '%" title="' + L('Muộn ≤1H: ', 'Late ≤1H: ') + ms.lateN + '"></i>' +
-          '<i class="is-vlate" style="width:' + pct(ms.vlateN) + '%" title="' + L('Muộn >1H: ', 'Late >1H: ') + ms.vlateN + '"></i>' +
+          '<i class="is-late" style="width:' + pct(ms.lateN) + '%" title="' + L('Muộn ≤', 'Late ≤') + vl + ': ' + ms.lateN + '"></i>' +
+          '<i class="is-vlate" style="width:' + pct(ms.vlateN) + '%" title="' + L('Muộn >', 'Late >') + vl + ': ' + ms.vlateN + '"></i>' +
           '<i class="is-miss" style="width:' + pct(ms.missN) + '%" title="' + L('Bỏ lỡ: ', 'Missed: ') + ms.missN + '"></i>' +
         '</div></div>' : '') +
       '<div class="hub-collab-maudit">' + ms.rows.map(function (pm) {
-        var r = pm.due ? Math.round(pm.done / pm.due * 100) : 0;
+        var r = pm.due ? Math.round(pm.done / pm.due * 100) : 0, st = c.states[pm.m.uid] || {};
         return '<div class="hub-collab-maudit-row">' +
           '<div class="hub-collab-maudit-top"><div class="hub-collab-maudit-who">' + avatarHtml(pm.m, 'is-sm') +
             '<div><b>' + esc(pm.m.name) + '</b><span class="hub-collab-muted">' + L('TB ', 'Avg ') + avgClock(pm) + ' · ' + pm.done + '/' + pm.due + ' ' + L('ngày', 'days') + ' (' + r + '%)</span></div></div>' +
@@ -1619,7 +1920,7 @@ const collaborationModule = (function () {
               '<span class="hub-collab-apill is-vlate">‼ ' + pm.vlate + '</span>' +
               '<span class="hub-collab-apill is-miss">✕ ' + pm.miss + '</span>' +
             '</div></div>' +
-          stripHtml(pm.log, { padTo: 0, click: true }) +
+          stripHtml(pm.log, { padTo: 0, click: true, pens: st.penByDay, regens: st.regenByDay, cur: penCur, vl: vl }) +
         '</div>';
       }).join('') + '</div>';
   }
@@ -1644,8 +1945,63 @@ const collaborationModule = (function () {
       : '';
     return weeklyRecapHtml(room, c, { inArchive: true, week: w }) + list;
   }
-  function viewArchive(room, c, members, me, nudgedBy) {
-    var arc = arcState(c.today), curM = monthKey(c.today), nextDis = arc.month >= curM, wMode = arc.mode === 'weekly';
+  function arcPenaltiesHtml(room, c, members, arc, isOwner) {
+    var cfg = room.cfg, pen = cfg.penalties || DEFAULT_PENALTIES;
+    if (!pen.enabled) {
+      return '<div class="hub-collab-pen-empty">' +
+        '<span class="hub-collab-pen-empty-ico" aria-hidden="true">⚖</span>' +
+        '<b>' + L('Phòng chưa bật luật Phạt & Đóng góp', 'Penalty & Contribution rules are off') + '</b>' +
+        '<p class="hub-collab-muted">' + L('Bật luật phạt tuỳ biến trong Cài đặt để theo dõi tự động tiền phạt, trừ tim hoặc thử thách khi vượt ngưỡng muộn / bỏ check-in.', 'Enable custom penalty rules in Settings to automatically track fines, heart deductions, or group dares when members cross thresholds.') + '</p>' +
+        (isOwner ? '<button type="button" class="hub-collab-btn is-primary" data-act="dlg-rules">' + L('Thiết lập luật phạt', 'Configure penalty rules') + '</button>' : '') +
+      '</div>';
+    }
+    var ps = penaltySummary(room, c, arc.month, arc.member), cur = ps.currency;
+    var kpis = '<div class="hub-collab-pen-kpis">' +
+      '<div class="hub-collab-mkpi is-pot"><span class="hub-collab-kicker">' + L('Tổng quỹ tháng', 'Monthly pot') + '</span><b>' + esc(fmtFund(ps.totalAmount, cur)) + '</b><small>' + esc(fmtMonthLabel(arc.month)) + '</small></div>' +
+      '<div class="hub-collab-mkpi is-warn"><span class="hub-collab-kicker">' + L('Lượt vi phạm phạt', 'Triggered penalties') + '</span><b>' + ps.totalCount + '</b><small>' + ps.byEv.miss + ' ' + L('lỡ', 'miss') + ' · ' + (ps.byEv.late + ps.byEv.late30 + ps.byEv.late60 + ps.byEv.vlate) + ' ' + L('muộn', 'late') + (ps.byEv.ko ? ' · ' + ps.byEv.ko + ' KO' : '') + '</small></div>' +
+      '<div class="hub-collab-mkpi is-heart"><span class="hub-collab-kicker">' + L('Tim trừ / Thử thách', 'Hearts / Dares') + '</span><b>−' + ps.totalHeartLoss + ' ♥' + (ps.totalTasks ? ' · ' + ps.totalTasks + ' 📝' : '') + '</b><small>' + (ps.effectiveFrom ? L('Từ ', 'Since ') + fmtDay(ps.effectiveFrom) : L('Toàn lịch sử', 'All history')) + '</small></div>' +
+    '</div>';
+    var rulesStrip = pen.rules.length
+      ? '<div class="hub-collab-pen-rulesbar">' +
+          '<span class="hub-collab-pen-rtitle">' + L('Luật đang áp dụng', 'Active rules') + (pen.effectiveFrom ? ' (' + L('từ ', 'from ') + fmtDay(pen.effectiveFrom) + ')' : '') + '</span>' +
+          '<div class="hub-collab-pen-rlist">' + pen.rules.map(function (r) {
+            return '<span class="hub-collab-pen-rpill">' + penaltyRuleSentence(r, cfg, cur) + '</span>';
+          }).join('') + '</div>' +
+        '</div>'
+      : '';
+    var list = ps.rows.map(function (row) {
+      var evRows = row.items.length
+        ? '<ul class="hub-collab-pen-events">' + row.items.map(function (it) {
+            var evCls = it.event === 'miss' || it.event === 'void' || it.event === 'ko' ? 'is-bad' : it.event === 'vlate' ? 'is-vlate' : 'is-late';
+            var tgt = it.target || ((it.allow || 0) + 1);
+            var cntTxt = it.period === 'each' ? '' : (' #' + it.nth + ' (' + L('mốc ', 'at ') + tgt + '/' + penaltyPeriodLabel(it.period) + ')');
+            var badges = [];
+            if (it.hearts > 0) badges.push('<span class="hub-collab-pen-tag is-h">−' + it.hearts + ' ♥</span>');
+            if (it.amount > 0) badges.push('<span class="hub-collab-pen-tag is-amt">+' + esc(fmtFund(it.amount, cur)) + '</span>');
+            if (it.task) badges.push('<span class="hub-collab-pen-tag is-task">📝 ' + esc(it.task) + '</span>');
+            return '<li>' +
+              '<button type="button" class="hub-collab-pen-day" data-act="arc-day" data-day="' + esc(it.date) + '">' + fmtDay(it.date) + '</button>' +
+              '<span class="hub-collab-pen-ev ' + evCls + '">' + esc(penaltyEventLabel(it.event, cfg)) + esc(cntTxt) + '</span>' +
+              '<span class="hub-collab-pen-tags">' + badges.join('') + '</span>' +
+            '</li>';
+          }).join('') + '</ul>'
+        : '<p class="hub-collab-muted hub-collab-pen-clean">' + L('✓ Chưa phát sinh lượt phạt nào trong tháng này.', '✓ Clean slate — zero penalties this month.') + '</p>';
+      return '<article class="hub-collab-pen-card' + (row.count ? ' has-pen' : ' is-clean') + '">' +
+        '<div class="hub-collab-pen-top">' +
+          '<div class="hub-collab-pen-who">' + avatarHtml(row.m, 'is-sm') +
+            '<div><b>' + esc(row.m.name) + '</b><span class="hub-collab-muted">' + (row.count ? (row.count + ' ' + L('lượt phạt', row.count === 1 ? 'penalty' : 'penalties')) : L('Không vi phạm', 'No penalties')) + '</span></div></div>' +
+          '<div class="hub-collab-pen-sum">' +
+            (row.heartLoss > 0 ? '<span class="hub-collab-apill is-vlate">−' + row.heartLoss + ' ♥</span>' : '') +
+            (row.tasks > 0 ? '<span class="hub-collab-apill is-late">' + row.tasks + ' 📝</span>' : '') +
+            '<span class="hub-collab-pen-total' + (row.amount > 0 ? ' has-amt' : '') + '">' + (row.amount > 0 ? esc(fmtFund(row.amount, cur)) : (row.count ? L('Không thu quỹ', 'No fine') : '0')) + '</span>' +
+          '</div>' +
+        '</div>' + evRows +
+      '</article>';
+    }).join('');
+    return kpis + rulesStrip + '<div class="hub-collab-pen-list">' + list + '</div>';
+  }
+  function viewArchive(room, c, members, me, nudgedBy, isOwner) {
+    var arc = arcState(c.today), curM = monthKey(c.today), nextDis = arc.month >= curM, wMode = arc.mode === 'weekly', pMode = arc.mode === 'penalties';
     var hasFilter = arc.member !== 'all' || arc.status !== 'all' || !!(arc.q || '').trim();
     var w = wMode ? weeklySummary(room, c, arc.week) : null;
     if (w && arc.week !== w.weekStart) arc.week = w.weekStart;
@@ -1669,7 +2025,7 @@ const collaborationModule = (function () {
           '</div>' +
           '<div class="hub-collab-arc-acts">' +
             '<button type="button" class="hub-collab-btn" data-act="arc-today">' + L('Hôm nay', 'Today') + '</button>' +
-            '<button type="button" class="hub-collab-btn" data-act="arc-copy" title="' + L('Chép báo cáo điểm danh', 'Copy attendance report') + '">' + L('Copy báo cáo', 'Copy report') + '</button>' +
+            '<button type="button" class="hub-collab-btn" data-act="arc-copy" title="' + L('Chép báo cáo', 'Copy report') + '">' + L('Copy báo cáo', 'Copy report') + '</button>' +
           '</div>' +
         '</div>';
     var bar = '<div class="hub-collab-arc-bar">' +
@@ -1678,9 +2034,10 @@ const collaborationModule = (function () {
           '<button type="button" class="hub-collab-btn" data-act="arc-mode" data-amode="gallery" aria-pressed="' + (arc.mode === 'gallery') + '"><i aria-hidden="true">▦</i><span>' + L('Thư viện ảnh', 'Photo gallery') + '</span></button>' +
           '<button type="button" class="hub-collab-btn" data-act="arc-mode" data-amode="month" aria-pressed="' + (arc.mode === 'month') + '"><i aria-hidden="true">◔</i><span>' + L('Tổng quan tháng', 'Monthly overview') + '</span></button>' +
           '<button type="button" class="hub-collab-btn" data-act="arc-mode" data-amode="weekly" aria-pressed="' + wMode + '"><i aria-hidden="true">✦</i><span>' + L('Tổng kết tuần', 'Weekly recap') + '</span></button>' +
+          '<button type="button" class="hub-collab-btn" data-act="arc-mode" data-amode="penalties" aria-pressed="' + pMode + '"><i aria-hidden="true">⚖</i><span>' + L('Phạt & Quỹ', 'Penalties') + '</span></button>' +
         '</div>' + rightNav + '</div>';
 
-    var filters = wMode ? '' : arc.mode === 'month' ? '<div class="hub-collab-arc-filters">' +
+    var filters = wMode ? '' : (arc.mode === 'month' || pMode) ? '<div class="hub-collab-arc-filters">' +
         '<span class="hub-collab-arc-flbl">' + L('Bộ lọc', 'Filters') + '</span>' +
         '<select class="hub-collab-input" data-arc="member" aria-label="' + L('Lọc theo thành viên', 'Filter by member') + '"><option value="all">' + L('Tất cả thành viên', 'All members') + '</option>' +
           members.map(function (m) { return '<option value="' + esc(m.uid) + '"' + (arc.member === m.uid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') +
@@ -1693,8 +2050,8 @@ const collaborationModule = (function () {
         '<select class="hub-collab-input" data-arc="status" aria-label="' + L('Lọc theo trạng thái', 'Filter by status') + '">' +
           '<option value="all"' + (arc.status === 'all' ? ' selected' : '') + '>' + L('Mọi trạng thái', 'All statuses') + '</option>' +
           '<option value="ok"' + (arc.status === 'ok' ? ' selected' : '') + '>' + L('✓ Đúng giờ', '✓ On time') + '</option>' +
-          '<option value="late"' + (arc.status === 'late' ? ' selected' : '') + '>' + L('▲ Muộn ≤1H', '▲ Late ≤1H') + '</option>' +
-          '<option value="vlate"' + (arc.status === 'vlate' ? ' selected' : '') + '>' + L('‼ Muộn &gt;1H', '‼ Late &gt;1H') + '</option>' +
+          '<option value="late"' + (arc.status === 'late' ? ' selected' : '') + '>' + L('▲ Muộn ≤', '▲ Late ≤') + vlateThresholdLabel(room.cfg) + '</option>' +
+          '<option value="vlate"' + (arc.status === 'vlate' ? ' selected' : '') + '>' + L('‼ Muộn &gt;', '‼ Late &gt;') + vlateThresholdLabel(room.cfg) + '</option>' +
           (arc.mode === 'day' ? '<option value="miss"' + (arc.status === 'miss' ? ' selected' : '') + '>' + L('✕ Chưa check-in / Lỡ', '✕ Pending / Missed') + '</option>' : '') +
           '<option value="photo"' + (arc.status === 'photo' ? ' selected' : '') + '>' + L('Có ảnh', 'Has photo') + '</option>' +
         '</select>' +
@@ -1704,14 +2061,134 @@ const collaborationModule = (function () {
 
     var body = wMode
       ? arcWeeklyHtml(room, c, w)
-      : arc.mode === 'gallery'
-        ? arcGalleryHtml(room, c, members, arc)
-        : arc.mode === 'month'
-          ? arcMonthHtml(room, c, members, arc)
-          : arcDayHtml(room, c, members, arc, me, nudgedBy);
+      : pMode
+        ? arcPenaltiesHtml(room, c, members, arc, isOwner)
+        : arc.mode === 'gallery'
+          ? arcGalleryHtml(room, c, members, arc)
+          : arc.mode === 'month'
+            ? arcMonthHtml(room, c, members, arc)
+            : arcDayHtml(room, c, members, arc, me, nudgedBy);
 
-    return '<section class="hub-collab-arc">' + bar + (!wMode && arc.mode !== 'month' ? arcCalendarHtml(room, c, arc) : '') + filters + body + '</section>';
+    return '<section class="hub-collab-arc">' + bar + (!wMode && !pMode && arc.mode !== 'month' ? arcCalendarHtml(room, c, arc) : '') + filters + body + '</section>';
   }
+  function dlgFormFromRoom(room, mine, c, today) {
+    var cfg = (room && room.cfg) || DEFAULT_CFG;
+    var rg = cfg.regen || normRegen(null, cfg.regenDays);
+    var pn = cfg.penalties || DEFAULT_PENALTIES;
+    return {
+      avatar: (mine && mine.avatar) || '',
+      title: c ? c.title : '',
+      freq: c ? c.freq : 'daily',
+      target: (c && c.target) || '',
+      max: cfg.maxHearts,
+      regen: rg.days,
+      regenMode: rg.mode,
+      regenDays: rg.days,
+      regenMonths: rg.everyMonths,
+      regenAmount: rg.monthlyAmount,
+      chal: cfg.challenge ? 'on' : 'off',
+      quest: cfg.quest || 'off',
+      penEnabled: !!pn.enabled,
+      penFrom: pn.effectiveFrom || (monthKey(today) + '-01'),
+      penCur: pn.currency || 'đ',
+      penVlate: pn.vlateMins || 60,
+      penRules: (pn.rules || []).map(function (r) { return Object.assign({}, r); })
+    };
+  }
+  function dlgPreviewCfg(f) {
+    return {
+      maxHearts: clampInt(f.max, 1, 15, DEFAULT_CFG.maxHearts),
+      regen: normRegen({ mode: f.regenMode, days: f.regenDays, everyMonths: f.regenMonths, monthlyAmount: f.regenAmount }, f.regenDays),
+      penalties: normPenalties({ enabled: f.penEnabled, effectiveFrom: f.penFrom, currency: f.penCur, vlateMins: f.penVlate, rules: f.penRules })
+    };
+  }
+  function penaltyCardHtml(room, f, isOwner, today) {
+    var cfg = room.cfg, pn = cfg.penalties || DEFAULT_PENALTIES;
+    if (!isOwner) {
+      return '<section class="hub-collab-dcard">' +
+          '<div class="hub-collab-dcard-head"><h4>' + L('Luật phạt &amp; Đóng góp', 'Penalty &amp; Contribution rules') + '</h4>' +
+            '<span class="hub-collab-dcard-meta">' + (pn.enabled ? L('Đang bật', 'Active') : L('Đang tắt', 'Off')) + '</span></div>' +
+          (!pn.enabled
+            ? '<p class="hub-collab-dcard-hint">' + L('Phòng chưa bật luật phạt bổ sung (chỉ trừ 1 tim khi bỏ check-in).', 'No extra penalty rules active (default −1 heart per missed day only).') + '</p>'
+            : '<div class="hub-collab-ro-pen">' +
+                '<p class="hub-collab-dcard-hint">' + L('Áp dụng từ ', 'Effective since ') + '<b>' + esc(pn.effectiveFrom ? fmtDay(pn.effectiveFrom) : L('đầu lịch sử', 'all history')) + '</b> · ' + L('Quá giờ nặng: &gt;', 'Overdue threshold: &gt;') + vlateThresholdLabel(cfg) + '</p>' +
+                (pn.rules.length
+                  ? '<ul class="hub-collab-ro-plist">' + pn.rules.map(function (r) { return '<li>' + penaltyRuleSentence(r, cfg, pn.currency) + '</li>'; }).join('') + '</ul>'
+                  : '<p class="hub-collab-muted">' + L('Chưa có rule chi tiết.', 'No rules configured yet.') + '</p>') +
+              '</div>') +
+        '</section>';
+    }
+    var pcfg = dlgPreviewCfg(f), rules = f.penRules || [];
+    var rowsHtml = rules.length
+      ? '<div class="hub-collab-prules">' + rules.map(function (r, idx) {
+          var isEach = r.period === 'each', isKo = r.event === 'ko', tgt = isEach ? 1 : ((r.allow || 0) + 1), rMode = r.mode || 'from';
+          return '<div class="hub-collab-prule">' +
+            '<div class="hub-collab-prule-grid">' +
+              field(L('Vi phạm', 'Trigger'), '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="event">' +
+                PENALTY_EVENTS.map(function (ev) { return '<option value="' + ev + '"' + (r.event === ev ? ' selected' : '') + '>' + penaltyEventLabel(ev, pcfg) + '</option>'; }).join('') +
+              '</select>') +
+              field(L('Chu kỳ đếm', 'Reset period'), '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="period">' +
+                PENALTY_PERIODS.map(function (pr) { return '<option value="' + pr + '"' + (r.period === pr ? ' selected' : '') + '>' + penaltyPeriodLabel(pr) + '</option>'; }).join('') +
+              '</select>') +
+              field(L('Mốc (N lần)', 'Threshold (N)'), '<input type="number" min="1" max="21" class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="target" value="' + tgt + '"' + (isEach ? ' disabled' : '') + '>') +
+              field(L('Kiểu tính', 'Trigger mode'), '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="mode"' + (isEach ? ' disabled' : '') + '>' +
+                PENALTY_MODES.map(function (md) { return '<option value="' + md + '"' + (rMode === md ? ' selected' : '') + '>' + penaltyModeLabel(md) + '</option>'; }).join('') +
+              '</select>') +
+              field(L('Trừ tim', 'Heart loss'), isKo
+                ? '<div class="hub-collab-prule-stat">' + L('Đã về 0 ♥', 'Already KO') + '</div>'
+                : '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="hearts">' +
+                    '<option value="0"' + ((r.hearts || 0) === 0 ? ' selected' : '') + '>' + (r.event === 'miss' || r.event === 'void' ? L('Mặc định (−1 ♥)', 'Default (−1 ♥)') : L('0 tim (chỉ quỹ/nhiệm vụ)', '0 hearts')) + '</option>' +
+                    '<option value="1"' + (r.hearts === 1 ? ' selected' : '') + '>−1 ♥</option>' +
+                    '<option value="2"' + (r.hearts === 2 ? ' selected' : '') + '>−2 ♥</option>' +
+                    '<option value="3"' + (r.hearts === 3 ? ' selected' : '') + '>−3 ♥</option>' +
+                  '</select>') +
+              field(L('Quỹ (' + esc(f.penCur || 'đ') + ')', 'Pot (' + esc(f.penCur || 'đ') + ')'), '<input type="number" min="0" step="1000" class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="amount" value="' + (r.amount || 0) + '">') +
+            '</div>' +
+            '<div class="hub-collab-prule-bot">' +
+              '<input type="text" class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="task" maxlength="60" placeholder="' + L('Thử thách / ghi chú (tuỳ chọn, vd: Bao trà sữa)', 'Optional dare / note (e.g. Buy coffee)') + '" value="' + esc(r.task || '') + '">' +
+              '<button type="button" class="hub-collab-btn is-danger is-sm" data-act="pen-del" data-idx="' + idx + '" title="' + L('Xoá rule này', 'Delete rule') + '">✕</button>' +
+            '</div>' +
+            '<div class="hub-collab-prule-prev" data-pr-preview="' + idx + '">' + penaltyRuleSentence(r, pcfg, f.penCur) + '</div>' +
+          '</div>';
+        }).join('') + '</div>'
+      : '<p class="hub-collab-muted hub-collab-pen-norules">' + L('Chưa có rule nào. Chọn mẫu cài nhanh bên trên hoặc bấm + Thêm rule.', 'No rules yet. Pick a quick preset above or click + Add rule.') + '</p>';
+
+    return '<section class="hub-collab-dcard hub-collab-dcard--pen">' +
+      '<div class="hub-collab-dcard-head">' +
+        '<div><h4>' + L('Luật phạt &amp; Đóng góp', 'Penalty &amp; Contribution rules') + '</h4></div>' +
+        '<button type="button" class="hub-collab-toggle' + (f.penEnabled ? ' is-on' : '') + '" role="switch" aria-checked="' + (!!f.penEnabled) + '" data-act="pen-toggle">' +
+          '<span class="hub-collab-toggle-track"><i></i></span><span>' + (f.penEnabled ? L('Đang bật', 'Enabled') : L('Đang tắt', 'Disabled')) + '</span>' +
+        '</button>' +
+      '</div>' +
+      (!f.penEnabled
+        ? '<p class="hub-collab-dcard-hint">' + L('Bật để tuỳ biến phạt trừ tim khi muộn nhiều lần, tính quỹ đóng góp hoặc giao thử thách.', 'Turn on to customize repeat-late heart deductions, fund contributions, or group dares.') + '</p>'
+        : '<div class="hub-collab-form">' +
+            '<div class="hub-collab-presets">' +
+              '<span>' + L('Mẫu nhanh:', 'Quick presets:') + '</span>' +
+              '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="streak">' + L('🔥 30p / 1h / Phạt quỹ', '🔥 30m / 1h / Pot') + '</button>' +
+              '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="standard">' + L('⚖ Kỷ luật chuẩn', '⚖ Standard') + '</button>' +
+              '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="hearts">' + L('♥ Chỉ phạt tim', '♥ Hearts only') + '</button>' +
+              '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="dare">' + L('☕ Thử thách vui', '☕ Fun dares') + '</button>' +
+            '</div>' +
+            '<div class="hub-collab-row3">' +
+              field(L('Áp dụng từ ngày', 'Effective from'), '<input type="date" class="hub-collab-input" data-d="penFrom" value="' + esc(f.penFrom || (monthKey(today) + '-01')) + '">') +
+              field(L('Đơn vị quỹ', 'Pot unit'), '<input type="text" class="hub-collab-input" data-d="penCur" maxlength="8" placeholder="đ / k / ☕" value="' + esc(f.penCur || 'đ') + '">') +
+              field(L('Mốc quá giờ nặng', 'Overdue threshold'), '<select class="hub-collab-input" data-d="penVlate">' +
+                VLATE_CHOICES.map(function (m) { return '<option value="' + m + '"' + (+f.penVlate === m ? ' selected' : '') + '>&gt; ' + m + ' ' + L('phút', 'mins') + '</option>'; }).join('') +
+              '</select>') +
+            '</div>' +
+            rowsHtml +
+            '<div class="hub-collab-prule-addrow">' +
+              '<button type="button" class="hub-collab-btn" data-act="pen-add"' + (rules.length >= MAX_PENALTY_RULES ? ' disabled' : '') + '>' + L('+ Thêm rule phạt', '+ Add penalty rule') + ' (' + rules.length + '/' + MAX_PENALTY_RULES + ')</button>' +
+            '</div>' +
+          '</div>') +
+      '<div class="hub-collab-dcard-foot">' +
+        '<span class="hub-collab-dcard-hint">' + L('Đổi luật hồi tim tính lại từ đầu; luật phạt quỹ chỉ tính từ ngày áp dụng.', 'Regen changes recalculate full history; penalties apply from the effective date.') + '</span>' +
+        '<button type="button" class="hub-collab-btn is-primary" data-act="save-cfg">' + L('Lưu toàn bộ luật', 'Save all rules') + '</button>' +
+      '</div>' +
+    '</section>';
+  }
+
   function dialogHtml(room, mine, isOwner, today) {
     var f = S.dlgForm, cfg = room.cfg, tab = S.dlgTab === 'rules' ? 'rules' : 'personal';
     var nextDay = fmtDay(addDays(today, 1));
@@ -1736,30 +2213,61 @@ const collaborationModule = (function () {
             '<button type="button" class="hub-collab-btn is-danger" data-act="leave">' + L('Rời phòng', 'Leave room') + '</button>' +
           '</section>'
         : '');
+
+    var rMode = f.regenMode || 'monthly', pcfg = dlgPreviewCfg(f);
+    var monthlyPanel = (rMode === 'monthly' || rMode === 'both')
+      ? '<div class="hub-collab-row2 hub-collab-regen-box">' +
+          field(L('Chu kỳ hồi tim (tháng)', 'Monthly regen cycle'), '<div class="hub-collab-numrow"><input type="number" min="1" max="12" class="hub-collab-input" data-d="regenMonths" value="' + clampInt(f.regenMonths, 1, 12, 1) + '">' +
+            '<div class="hub-collab-qchips">' + MONTHLY_CYCLE_CHOICES.map(function (m) {
+              return '<button type="button" class="hub-collab-qchip' + (+f.regenMonths === m ? ' is-on' : '') + '" data-act="set-month-chip" data-val="' + m + '">' + m + L('T', 'm') + '</button>';
+            }).join('') + '</div></div>') +
+          field(L('Lượng tim hồi đầu chu kỳ', 'Refill amount'), '<select class="hub-collab-input" data-d="regenAmount">' +
+            '<option value="0"' + (+f.regenAmount === 0 ? ' selected' : '') + '>' + L('Hồi đầy tim (Full)', 'Full refill') + '</option>' +
+            [1, 2, 3, 4, 5, 7, 10].map(function (k) { return '<option value="' + k + '"' + (+f.regenAmount === k ? ' selected' : '') + '>+' + k + ' ' + L('tim', k === 1 ? 'heart' : 'hearts') + '</option>'; }).join('') +
+          '</select>') +
+        '</div>'
+      : '';
+    var streakPanel = (rMode === 'streak' || rMode === 'both')
+      ? '<div class="hub-collab-regen-box">' +
+          field(L('Hồi +1 tim sau chuỗi (ngày liền)', 'Streak regen (consecutive days)'), '<div class="hub-collab-numrow"><input type="number" min="1" max="60" class="hub-collab-input" data-d="regenDays" value="' + clampInt(f.regenDays, 1, 60, 7) + '">' +
+            '<div class="hub-collab-qchips">' + REGEN_CHOICES.map(function (n) {
+              return '<button type="button" class="hub-collab-qchip' + (+f.regenDays === n ? ' is-on' : '') + '" data-act="set-regen-chip" data-val="' + n + '">' + n + L(' ngày', 'd') + '</button>';
+            }).join('') + '</div></div>') +
+        '</div>'
+      : '';
+
     var rulesCfgCard = isOwner
       ? '<section class="hub-collab-dcard">' +
           '<div class="hub-collab-dcard-head"><h4>' + L('Luật của phòng', 'Room rules') + '</h4><span class="hub-collab-dcard-meta">' + L('Chủ phòng', 'Owner') + '</span></div>' +
           '<div class="hub-collab-form">' +
+            field(L('Số tim tối đa (1–15)', 'Max hearts (1–15)'), '<div class="hub-collab-numrow"><input type="number" min="1" max="15" class="hub-collab-input" data-d="max" value="' + clampInt(f.max, 1, 15, 5) + '">' +
+              '<div class="hub-collab-qchips">' + HEART_CHOICES.map(function (n) {
+                return '<button type="button" class="hub-collab-qchip' + (+f.max === n ? ' is-on' : '') + '" data-act="set-max-chip" data-val="' + n + '">' + n + ' ♥</button>';
+              }).join('') + '</div></div>') +
+            field(L('Cơ chế hồi tim', 'Heart regen mode'), '<div class="hub-collab-seg" role="group">' +
+              '<button type="button" data-act="set-regen-mode" data-rmode="monthly" aria-pressed="' + (rMode === 'monthly') + '">' + L('Theo chu kỳ tháng', 'Monthly') + '</button>' +
+              '<button type="button" data-act="set-regen-mode" data-rmode="streak" aria-pressed="' + (rMode === 'streak') + '">' + L('Theo chuỗi ngày', 'Streak') + '</button>' +
+              '<button type="button" data-act="set-regen-mode" data-rmode="both" aria-pressed="' + (rMode === 'both') + '">' + L('Kết hợp', 'Combined') + '</button>' +
+            '</div>') +
+            monthlyPanel + streakPanel +
+            '<p class="hub-collab-regen-prev" data-regen-preview>' + esc(regenSummaryLong(pcfg)) + '</p>' +
             '<div class="hub-collab-row2">' +
-              field(L('Số tim tối đa', 'Max hearts'), '<select class="hub-collab-input" data-d="max">' + HEART_CHOICES.map(function (n) { return '<option value="' + n + '"' + (f.max === n ? ' selected' : '') + '>' + n + ' ' + L('tim', 'hearts') + '</option>'; }).join('') + '</select>') +
-              field(L('Hồi 1 tim sau', 'Regen 1 heart after'), '<select class="hub-collab-input" data-d="regen">' + REGEN_CHOICES.map(function (n) { return '<option value="' + n + '"' + (f.regen === n ? ' selected' : '') + '>' + n + ' ' + L('ngày liền', 'consecutive days') + '</option>'; }).join('') + '</select>') +
+              field(L('Mã thử thách mỗi lần chụp', 'Photo challenge code'), '<select class="hub-collab-input" data-d="chal"><option value="on"' + (f.chal === 'on' ? ' selected' : '') + '>' + L('Bật — đóng dấu số', 'On — stamp code') + '</option><option value="off"' + (f.chal === 'off' ? ' selected' : '') + '>' + L('Tắt', 'Off') + '</option></select>') +
+              field(L('Đề ngày (daily quest)', 'Daily quest'), '<select class="hub-collab-input" data-d="quest">' + QUEST_MODES.map(function (o) { return '<option value="' + o[0] + '"' + (f.quest === o[0] ? ' selected' : '') + '>' + questModeLabel(o) + '</option>'; }).join('') + '</select>') +
             '</div>' +
-            field(L('Mã thử thách mỗi lần chụp', 'Photo challenge code'), '<select class="hub-collab-input" data-d="chal"><option value="on"' + (f.chal === 'on' ? ' selected' : '') + '>' + L('Bật — số ngẫu nhiên được đóng dấu vào ảnh', 'On — random number stamped onto photo') + '</option><option value="off"' + (f.chal === 'off' ? ' selected' : '') + '>' + L('Tắt', 'Off') + '</option></select>') +
-            field(L('Đề ngày (daily quest)', 'Daily quest'), '<select class="hub-collab-input" data-d="quest">' + QUEST_MODES.map(function (o) { return '<option value="' + o[0] + '"' + (f.quest === o[0] ? ' selected' : '') + '>' + questModeLabel(o) + '</option>'; }).join('') + '</select>') +
-            '<p class="hub-collab-dcard-hint">' + L('Đề ngày: mỗi ngày một đề chụp ảnh khi check-in. Người ra đề đăng trước; quên đăng thì dùng đề dự phòng, không bị phạt. Phòng bật đề thì mọi check-in phải kèm đề.', 'Daily quest: one photo prompt per day when checking in. Setters post ahead of time; if forgotten, a fallback prompt is used without penalty. In rooms with quests enabled, every check-in must match.') + '</p>' +
+            '<p class="hub-collab-dcard-hint">' + L('Đề ngày: mỗi ngày một đề chụp ảnh khi check-in. Người ra đề đăng trước; quên đăng thì dùng đề dự phòng, không bị phạt.', 'Daily quest: one photo prompt per day. Forgotten turns use a fallback prompt without penalty.') + '</p>' +
           '</div>' +
-          '<div class="hub-collab-dcard-foot"><span class="hub-collab-dcard-hint">' + L('Đổi luật sẽ tính lại tim và streak theo toàn bộ lịch sử.', 'Changing rules recalculates hearts and streaks across all history.') + '</span>' +
-            '<button type="button" class="hub-collab-btn is-primary" data-act="save-cfg">' + L('Lưu luật', 'Save rules') + '</button></div>' +
         '</section>'
       : '<section class="hub-collab-dcard">' +
           '<div class="hub-collab-dcard-head"><h4>' + L('Luật phòng hiện tại', 'Current room rules') + '</h4><span class="hub-collab-dcard-meta">' + L('Áp dụng chung', 'Shared rules') + '</span></div>' +
           '<div class="hub-collab-rule-grid">' +
-            '<div class="hub-collab-rule-item"><b>' + cfg.maxHearts + ' ' + L('tim tối đa', 'max hearts') + '</b><span>' + L('Mỗi ngày lỡ trừ 1 tim', 'Each missed day deducts 1 heart') + '</span></div>' +
-            '<div class="hub-collab-rule-item"><b>' + L('Hồi 1 tim / ' + cfg.regenDays + ' ngày', 'Regen 1 heart / ' + cfg.regenDays + ' days') + '</b><span>' + L('Check-in liên tiếp để hồi tim', 'Consecutive check-ins restore hearts') + '</span></div>' +
+            '<div class="hub-collab-rule-item"><b>' + cfg.maxHearts + ' ' + L('tim tối đa', 'max hearts') + '</b><span>' + L('Mỗi ngày lỡ trừ tối thiểu 1 tim', 'Each missed day deducts at least 1 heart') + '</span></div>' +
+            '<div class="hub-collab-rule-item"><b>' + esc(regenSummaryShort(cfg)) + '</b><span>' + esc(regenSummaryLong(cfg)) + '</span></div>' +
             '<div class="hub-collab-rule-item"><b>' + L('Mã thử thách: ', 'Challenge code: ') + (cfg.challenge ? L('Bật', 'On') : L('Tắt', 'Off')) + '</b><span>' + L('Đóng dấu số ngẫu nhiên vào ảnh', 'Stamps random number onto photo') + '</span></div>' +
             '<div class="hub-collab-rule-item"><b>' + (cfg.quest === 'random' ? L('Đề ngày: bốc thăm', 'Daily quest: random') : cfg.quest === 'owner' ? L('Đề ngày: chủ phòng ra đề', 'Daily quest: owner/member') : L('Đề ngày: Tắt', 'Daily quest: Off')) + '</b><span>' + L('Mỗi ngày một đề chụp ảnh khi check-in', 'One photo prompt per day') + '</span></div>' +
           '</div>' +
         '</section>';
+    var penCard = penaltyCardHtml(room, f, isOwner, today);
     var reviewCard = '<section class="hub-collab-dcard">' +
       '<div class="hub-collab-dcard-head"><h4>' + L('Duyệt ảnh chéo', 'Peer photo review') + '</h4><span class="hub-collab-dcard-meta">' + L('Cơ chế xác thực', 'Verification rules') + '</span></div>' +
       '<div class="hub-collab-rule-grid">' +
@@ -1781,7 +2289,7 @@ const collaborationModule = (function () {
         '<button type="button" role="tab" aria-selected="' + (tab === 'personal') + '" data-act="dlg-tab" data-tab="personal">' + L('Cá nhân', 'Personal') + '</button>' +
         '<button type="button" role="tab" aria-selected="' + (tab === 'rules') + '" data-act="dlg-tab" data-tab="rules">' + L('Luật &amp; Duyệt ảnh', 'Rules &amp; Review') + '</button>' +
       '</div>' +
-      '<div class="hub-collab-form hub-collab-dstack">' + (tab === 'personal' ? personalBody : rulesCfgCard + reviewCard + ownerLink) + '</div></div>';
+      '<div class="hub-collab-form hub-collab-dstack">' + (tab === 'personal' ? personalBody : rulesCfgCard + penCard + reviewCard + ownerLink) + '</div></div>';
   }
 
   /* ───────────── quản lý phòng: mã mời, thành viên, thiết lập, xoá ───────────── */
@@ -1921,7 +2429,7 @@ const collaborationModule = (function () {
   function photoHtml(room, c, me) {
     var v = S.photoView, it = v && c.by[v.uid + '|' + v.date], ci = v && room.checkins[v.uid] && room.checkins[v.uid][v.date], own = !!v && v.uid === me, now = Date.now(), x = '';
     var m = v && memberByUid(v.uid), cm = v && m ? (commitAt(m, v.date) || curCommit(m, v.date)) : null;
-    var li = ci ? lateInfo(ci, cm, v.date, room.cfg.cutoff) : null, voided = !!(it && it.j.voided);
+    var li = ci ? lateInfo(ci, cm, v.date, room.cfg.cutoff, roomVlateMins(room.cfg)) : null, voided = !!(it && it.j.voided);
     var list = S.photoList || [], idx = -1;
     if (v && list.length > 1) {
       for (var i = 0; i < list.length; i++) if (list[i].uid === v.uid && list[i].date === v.date) { idx = i; break; }
@@ -2180,7 +2688,7 @@ const collaborationModule = (function () {
     var base = Math.min(cw, ch), padX = Math.max(10, Math.round(cw * 0.032)), padY = Math.max(10, Math.round(ch * 0.032));
     var m = mineNow(), d = new Date(), nowMs = d.getTime(), fs = Math.max(10, Math.min(15, Math.round(base * 0.034)));
     var cm = m && S.room && S.calc ? curCommit(m, S.calc.today) : null;
-    var li = cm && S.room ? lateInfo({ at: nowMs, late: false }, cm, S.calc.today, S.room.cfg.cutoff) : null;
+    var li = cm && S.room ? lateInfo({ at: nowMs, late: false }, cm, S.calc.today, S.room.cfg.cutoff, roomVlateMins(S.room.cfg)) : null;
     var tag = cm && cm.target && li
       ? (li.tier === 'vlate' ? '‼ ' + li.label.toUpperCase() : li.tier === 'late' ? '▲ ' + li.label.toUpperCase() : L('✓ ĐÚNG GIỜ', '✓ ON TIME'))
       : '';
@@ -2386,7 +2894,7 @@ const collaborationModule = (function () {
           members.forEach(function (m) {
             var ci = (S.room.checkins[m.uid] || {})[arc.day], cm = commitAt(m, arc.day);
             if (!ci || !ci.hasPhoto) return;
-            var li = lateInfo(ci, cm || curCommit(m, arc.day), arc.day, S.room.cfg.cutoff);
+            var li = lateInfo(ci, cm || curCommit(m, arc.day), arc.day, S.room.cfg.cutoff, roomVlateMins(S.room.cfg));
             if (arcMatchEntry(arc, m, cm, ci, li, !!cm && scheduled(m, arc.day), S.calc.by[m.uid + '|' + arc.day])) list.push({ uid: m.uid, date: arc.day, name: m.name });
           });
         } else if (plist === 'feed') {
@@ -2433,8 +2941,21 @@ const collaborationModule = (function () {
     dlg: function (el) {
       var m = mineNow(), c = curCommit(m, S.calc.today), kind = el && el.getAttribute('data-dlg') === 'manage' ? 'manage' : 'settings';
       S.dlg = kind; S.dlgTab = ''; S._dlgFocused = false;
-      S.dlgForm = { avatar: (m && m.avatar) || '', title: c.title, freq: c.freq, target: c.target || '', max: S.room.cfg.maxHearts, regen: S.room.cfg.regenDays, chal: S.room.cfg.challenge ? 'on' : 'off', quest: S.room.cfg.quest || 'off' };
+      S.dlgForm = dlgFormFromRoom(S.room, m, c, S.calc.today);
       S.mg = { name: S.room.name, max: S.room.maxMembers, expiry: DEFAULT_EXPIRY };
+      paint();
+    },
+    'dlg-rules': function () {
+      var m = mineNow(), c = curCommit(m, S.calc.today);
+      S.dlg = 'settings'; S.dlgTab = 'rules'; S._dlgFocused = true;
+      S.dlgForm = dlgFormFromRoom(S.room, m, c, S.calc.today);
+      S.mg = { name: S.room.name, max: S.room.maxMembers, expiry: DEFAULT_EXPIRY };
+      paint();
+    },
+    'open-penalties': function () {
+      if (!S.calc) return;
+      var arc = arcState(S.calc.today);
+      S.roomTab = 'archive'; arc.mode = 'penalties'; arc.month = monthKey(S.calc.today); arc.member = 'all';
       paint();
     },
     'dlg-tab': function (el) {
@@ -2463,7 +2984,57 @@ const collaborationModule = (function () {
         S.dlgForm.avatar = cur; saveAvatarPref(cur); if (m) m.avatar = cur; paint(); toast(errMsg(e));
       });
     },
-    'save-cfg': function () { var f = S.dlgForm; guard(S.store.setCfg(S.roomId, { maxHearts: f.max, regenDays: f.regen, challenge: f.chal === 'on', quest: f.quest })).then(function () { toast(L('Đã cập nhật luật phòng.', 'Room rules updated.')); }); },
+    'set-regen-mode': function (el) {
+      var m = el.getAttribute('data-rmode');
+      if (m !== 'monthly' && m !== 'streak' && m !== 'both') return;
+      S.dlgForm.regenMode = m;
+      paint();
+    },
+    'set-max-chip': function (el) { S.dlgForm.max = clampInt(el.getAttribute('data-val'), 1, 15, 5); paint(); },
+    'set-regen-chip': function (el) { S.dlgForm.regenDays = clampInt(el.getAttribute('data-val'), 1, 60, 7); paint(); },
+    'set-month-chip': function (el) { S.dlgForm.regenMonths = clampInt(el.getAttribute('data-val'), 1, 12, 1); paint(); },
+    'pen-toggle': function () {
+      var f = S.dlgForm; f.penEnabled = !f.penEnabled;
+      if (f.penEnabled && (!f.penRules || !f.penRules.length)) f.penRules = penaltyPresetRules('standard');
+      if (f.penEnabled && !f.penFrom && S.calc) f.penFrom = monthKey(S.calc.today) + '-01';
+      paint();
+    },
+    'pen-preset': function (el) {
+      var kind = el.getAttribute('data-preset') || 'standard';
+      S.dlgForm.penEnabled = true;
+      S.dlgForm.penRules = penaltyPresetRules(kind);
+      if (kind === 'streak') {
+        S.dlgForm.regenMode = 'monthly';
+        S.dlgForm.regenMonths = 1;
+        S.dlgForm.regenAmount = 1;
+        S.dlgForm.penVlate = 60;
+      }
+      if (kind === 'dare' && S.dlgForm.penCur === 'đ') S.dlgForm.penCur = 'đ';
+      paint();
+    },
+    'pen-add': function () {
+      var rules = S.dlgForm.penRules || (S.dlgForm.penRules = []);
+      if (rules.length >= MAX_PENALTY_RULES) return;
+      rules.push({ id: 'r' + Date.now().toString(36).slice(-5), event: 'late30', period: 'month', allow: 3, mode: 'from', hearts: 1, amount: 0, task: '' });
+      paint();
+    },
+    'pen-del': function (el) {
+      var idx = +el.getAttribute('data-idx');
+      if (isFinite(idx) && S.dlgForm.penRules) S.dlgForm.penRules.splice(idx, 1);
+      paint();
+    },
+    'save-cfg': function () {
+      var f = S.dlgForm;
+      var payload = normCfg({
+        maxHearts: f.max,
+        regenDays: f.regenDays,
+        regenCfg: { mode: f.regenMode, days: f.regenDays, everyMonths: f.regenMonths, monthlyAmount: f.regenAmount },
+        penalties: { enabled: f.penEnabled, effectiveFrom: f.penFrom, currency: f.penCur, vlateMins: f.penVlate, rules: f.penRules },
+        challenge: f.chal === 'on',
+        quest: f.quest
+      });
+      guard(S.store.setCfg(S.roomId, payload)).then(function () { toast(L('Đã cập nhật luật phòng.', 'Room rules updated.')); });
+    },
     'quest-open': function (el) {
       var date = el.getAttribute('data-date'), me = S.store.uid, q = S.calc && questFor(S.room, date, S.calc.today);
       if (!q || date < S.calc.today || q.cands.indexOf(me) < 0) { toast(L('Chưa tới lượt bạn ra đề cho ngày này.', 'It is not your turn to set a quest for this day yet.')); return; }
@@ -2583,7 +3154,7 @@ const collaborationModule = (function () {
   ACTIONS['arc-mode'] = function (el) {
     if (!S.calc) return;
     var m = el.getAttribute('data-amode'), arc = arcState(S.calc.today);
-    arc.mode = (m === 'gallery' || m === 'month' || m === 'weekly') ? m : 'day';
+    arc.mode = (m === 'gallery' || m === 'month' || m === 'weekly' || m === 'penalties') ? m : 'day';
     if (arc.mode === 'weekly' && !arc.week) arc.week = lastWeekStart(S.calc.today);
     paint();
   };
@@ -2664,13 +3235,28 @@ const collaborationModule = (function () {
   ACTIONS['arc-copy'] = function () {
     if (!S.room || !S.calc) return;
     var room = S.room, c = S.calc, arc = arcState(c.today), lines = [];
-    if (arc.mode === 'month') {
+    if (arc.mode === 'penalties') {
+      var ps = penaltySummary(room, c, arc.month, arc.member);
+      lines.push('[' + room.name + '] ' + L('Phạt & Quỹ ', 'Penalties & Pot ') + fmtMonthLabel(arc.month));
+      if (!ps.enabled) lines.push(L('Luật phạt đang tắt.', 'Penalty rules are disabled.'));
+      else {
+        lines.push(L('Tổng quỹ: ', 'Total pot: ') + fmtFund(ps.totalAmount, ps.currency) + ' · ' + ps.totalCount + ' ' + L('lượt phạt', 'penalties') + ' · −' + ps.totalHeartLoss + ' ♥' + (ps.totalTasks ? (' · ' + ps.totalTasks + ' ' + L('thử thách', 'dares')) : ''));
+        ps.rows.forEach(function (r) {
+          if (!r.count) { lines.push('- ' + r.m.name + ': ' + L('0 vi phạm', '0 penalties')); return; }
+          lines.push('- ' + r.m.name + ': ' + r.count + ' ' + L('lượt', 'x') + (r.amount ? ' · +' + fmtFund(r.amount, ps.currency) : '') + (r.heartLoss ? ' · −' + r.heartLoss + ' ♥' : '') + (r.tasks ? ' · ' + r.tasks + ' 📝' : ''));
+        });
+      }
+    } else if (arc.mode === 'month') {
       var ms = arcMonthStats(room, c, room.members, arc);
       lines.push('[' + room.name + '] ' + L('Báo cáo ', 'Report ') + fmtMonthLabel(arc.month));
       lines.push(L('Hoàn thành: ', 'Completed: ') + ms.totDone + '/' + ms.totDue + ' (' + (ms.totDue ? Math.round(ms.totDone / ms.totDue * 100) : 0) + '%) · ' + L('Đồng bộ cả phòng: ', 'Full-room sync: ') + ms.syncDays + '/' + ms.schedDays + ' ' + L('ngày', 'days'));
       ms.rows.forEach(function (pm) {
         lines.push('- ' + pm.m.name + ': ' + pm.done + '/' + pm.due + ' (✓ ' + pm.ok + ', ▲ ' + pm.late + ', ‼ ' + pm.vlate + ', ✕ ' + pm.miss + ')');
       });
+      if (room.cfg.penalties && room.cfg.penalties.enabled) {
+        var ps2 = penaltySummary(room, c, arc.month, arc.member);
+        lines.push(L('Quỹ phạt tháng: ', 'Monthly penalty pot: ') + fmtFund(ps2.totalAmount, ps2.currency) + ' (' + ps2.totalCount + ' ' + L('lượt', 'penalties') + ')');
+      }
     } else {
       var d = arc.day > c.today ? c.today : arc.day;
       lines.push('[' + room.name + '] ' + L('Điểm danh ', 'Attendance ') + dayName(d) + ' ' + fmtDay(d) + '/' + d.slice(0, 4));
@@ -2678,7 +3264,7 @@ const collaborationModule = (function () {
         var cm = commitAt(m, d), due = !!cm && scheduled(m, d), ci = (room.checkins[m.uid] || {})[d];
         if (!due && !ci) return;
         if (ci) {
-          var it = c.by[m.uid + '|' + d], li = lateInfo(ci, cm || curCommit(m, d), d, room.cfg.cutoff);
+          var it = c.by[m.uid + '|' + d], li = lateInfo(ci, cm || curCommit(m, d), d, room.cfg.cutoff, roomVlateMins(room.cfg));
           if (it && it.j.voided) lines.push('✕ ' + m.name + ': ' + fmtTime(ci.at) + ' ' + L('(bị hủy — tính như lỡ ngày)', '(voided — counts as missed)'));
           else lines.push('✓ ' + m.name + ': ' + fmtTime(ci.at) + (li && li.label ? ' (' + li.label + ')' : ' ' + L('(đúng giờ)', '(on time)')) + (ci.note ? ' — ' + ci.note : ''));
         } else {
@@ -2698,9 +3284,21 @@ const collaborationModule = (function () {
       var fn = ACTIONS[el.getAttribute('data-act')]; if (fn) fn(el);
     });
     root.addEventListener('input', function (e) {
-      var t = e.target, k;
+      var t = e.target, k, pIdx = t.getAttribute && t.getAttribute('data-pr-idx'), pK = t.getAttribute && t.getAttribute('data-pr-k');
+      if (pIdx != null && pK && S.dlgForm && S.dlgForm.penRules && S.dlgForm.penRules[+pIdx]) {
+        var rule = S.dlgForm.penRules[+pIdx];
+        if (pK === 'target') rule.allow = clampInt(t.value, 1, 21, 1) - 1;
+        else rule[pK] = (pK === 'allow' || pK === 'hearts' || pK === 'amount') ? (parseInt(t.value, 10) || 0) : t.value;
+        var prevEl = root.querySelector('[data-pr-preview="' + (+pIdx) + '"]');
+        if (prevEl) prevEl.innerHTML = penaltyRuleSentence(rule, dlgPreviewCfg(S.dlgForm), S.dlgForm.penCur);
+        return;
+      }
       if ((k = t.getAttribute('data-f'))) { S.form[k] = t.value; if (k === 'code') S.form.code = t.value.toUpperCase(); }
-      else if ((k = t.getAttribute('data-d'))) S.dlgForm[k] = (k === 'max' || k === 'regen') ? +t.value : t.value;
+      else if ((k = t.getAttribute('data-d'))) {
+        S.dlgForm[k] = (k === 'max' || k === 'regen' || k === 'regenDays' || k === 'regenMonths' || k === 'regenAmount' || k === 'penVlate') ? (+t.value || 0) : t.value;
+        var rp = root.querySelector('[data-regen-preview]');
+        if (rp) rp.textContent = regenSummaryLong(dlgPreviewCfg(S.dlgForm));
+      }
       else if ((k = t.getAttribute('data-c')) && S.cam) S.cam[k] = t.value;
       else if ((k = t.getAttribute('data-q')) && S.qForm) S.qForm[k] = t.value;
       else if ((k = t.getAttribute('data-m')) && S.mg) S.mg[k] = k === 'max' ? +t.value : t.value;
@@ -2711,9 +3309,20 @@ const collaborationModule = (function () {
       }
     });
     root.addEventListener('change', function (e) {
-      var t = e.target, k;
+      var t = e.target, k, pIdx = t.getAttribute && t.getAttribute('data-pr-idx'), pK = t.getAttribute && t.getAttribute('data-pr-k');
+      if (pIdx != null && pK && S.dlgForm && S.dlgForm.penRules && S.dlgForm.penRules[+pIdx] && t.tagName === 'SELECT') {
+        var r = S.dlgForm.penRules[+pIdx];
+        r[pK] = pK === 'hearts' ? (+t.value || 0) : t.value;
+        if (pK === 'period' && r.period === 'each') { r.allow = 0; r.mode = 'from'; }
+        if (pK === 'event' && r.event === 'ko') r.hearts = 0;
+        paint();
+        return;
+      }
       if (t.id === 'hc-file' && t.files && t.files[0]) useFile(t.files[0]);
       else if (((k = t.getAttribute('data-arc')) === 'member' || k === 'status') && S.calc) { arcState(S.calc.today)[k] = t.value; paint(); }
+      else if (t.tagName === 'SELECT' && (k = t.getAttribute('data-d')) && (k === 'regenAmount' || k === 'penVlate')) {
+        S.dlgForm[k] = +t.value || 0; paint();
+      }
     });
     root.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && S.dlg) { e.stopPropagation(); ACTIONS.close(); return; }
@@ -2772,7 +3381,7 @@ const collaborationModule = (function () {
     get name() { return isEn() ? 'Collab' : 'Cộng tác'; },
     icon: ICON, render: render, destroy: destroy,
     updateLanguage: function () { if (S) { recompute(); paint(); } },
-    _internals: { replay: replay, groupStreak: groupStreak, computeRoom: computeRoom, weeklySummary: weeklySummary, mondayOf: mondayOf, lastWeekStart: lastWeekStart, isMonday: isMonday, isWeeklyOpen: isWeeklyOpen, setWRecapOpen: setWRecapOpen, judge: judge, findDups: findDups, dupAgainst: dupAgainst, hamming: hamming, informative: informative, hashPair: hashPair, hexWords: hexWords, popcount: popcount, chInfo: chInfo, newChallenge: newChallenge, questFor: questFor, questCands: questCands, questSummary: questSummary, voteKey: voteKey, QUEST_POOL: QUEST_POOL, REVIEW_MS: REVIEW_MS, DUP_MAX: DUP_MAX, dayKey: dayKey, scheduled: scheduled, targetMs: targetMs, addDays: addDays, inviteState: inviteState, expiryMs: expiryMs, spanText: spanText, lateInfo: lateInfo, lateBucketLabel: lateBucketLabel, fmtMonthLabel: fmtMonthLabel, getLang: getLang }   // chỉ để kiểm thử
+    _internals: { replay: replay, groupStreak: groupStreak, computeRoom: computeRoom, penaltySummary: penaltySummary, normCfg: normCfg, normRegen: normRegen, normPenalties: normPenalties, penaltyRuleSentence: penaltyRuleSentence, dlgFormFromRoom: dlgFormFromRoom, dialogHtml: dialogHtml, arcPenaltiesHtml: arcPenaltiesHtml, viewRoom: viewRoom, weeklySummary: weeklySummary, mondayOf: mondayOf, lastWeekStart: lastWeekStart, isMonday: isMonday, isWeeklyOpen: isWeeklyOpen, setWRecapOpen: setWRecapOpen, judge: judge, findDups: findDups, dupAgainst: dupAgainst, hamming: hamming, informative: informative, hashPair: hashPair, hexWords: hexWords, popcount: popcount, chInfo: chInfo, newChallenge: newChallenge, questFor: questFor, questCands: questCands, questSummary: questSummary, voteKey: voteKey, QUEST_POOL: QUEST_POOL, REVIEW_MS: REVIEW_MS, DUP_MAX: DUP_MAX, dayKey: dayKey, scheduled: scheduled, targetMs: targetMs, addDays: addDays, inviteState: inviteState, expiryMs: expiryMs, spanText: spanText, lateInfo: lateInfo, lateBucketLabel: lateBucketLabel, fmtMonthLabel: fmtMonthLabel, getLang: getLang }   // chỉ để kiểm thử
   };
 })();
 

@@ -31,14 +31,12 @@ const quizModule = (function () {
   let _selectedMap  = {};          // key: "sectionIdx-questionIdx" → option letter user picked
   let _decks        = null;        // In-memory array of all decks (loaded once from HubDB)
   let _pageUnloading = false;      // Prevents ghost saves during page reload
-  let _shuffledQuestionsCache = null; // Cached shuffled questions for resume
+
 
   // --- Test Mode state ---
   let _testMode         = false;
   let _testTimeLimit    = 45 * 60;   // seconds, default 45 min
   let _testTimerId      = null;
-  let _testTimeRemaining = 0;
-  let _testSubmitted    = false;
 
   // --- AI Generator state ---
   let _aiGenerating     = false;
@@ -70,30 +68,6 @@ const quizModule = (function () {
   }
 
   /**
-   * Save the current practice session state to localStorage.
-   * Called on every answer submission and when navigating away from a live quiz.
-   * @param {Object} state - The practice state to save
-   */
-  function _savePracticeProgress(state) {
-    if (!_currentDeck || _testMode || _pageUnloading) return;
-    try {
-      const key = _getProgressKey(_currentDeck.id);
-      const payload = {
-        currentIndex: state.currentIndex || 0,
-        correctCount: state.correctCount || 0,
-        wrongCount: state.wrongCount || 0,
-        shuffledQuestions: state.shuffledQuestions || null,
-        answeredMap: state.answeredMap || {},
-        selectedMap: state.selectedMap || {},
-        shuffleEnabled: _shuffle,
-        shuffleAnswersEnabled: _shuffleAnswers,
-        savedAt: Date.now()
-      };
-      localStorage.setItem(key, JSON.stringify(payload));
-    } catch (_) { /* ignore quota/privacy errors */ }
-  }
-
-  /**
    * Load practice progress from localStorage for the given deck.
    * @param {string} deckId
    * @returns {Object|null} Parsed progress object or null if not found/corrupt
@@ -118,15 +92,6 @@ const quizModule = (function () {
     try {
       localStorage.removeItem(_getProgressKey(deckId));
     } catch (_) { /* ignore */ }
-  }
-
-  /**
-   * Check if saved practice progress exists for a deck.
-   * @param {string} deckId
-   * @returns {boolean}
-   */
-  function _hasPracticeProgress(deckId) {
-    return !!localStorage.getItem(_getProgressKey(deckId));
   }
 
   // --- Default sample text (shown in the editor textarea) ---
@@ -161,6 +126,7 @@ D. Local Councils`;
 
     // 2) Await data (async — may hit Firestore)
     await _loadDecksAsync();
+    if (_container !== container) return;
 
     _mode = 'library';
     _quizData = null;
@@ -169,8 +135,6 @@ D. Local Councils`;
     _selectedMap = {};
     _testMode = false;
     _testTimerId = null;
-    _testTimeRemaining = 0;
-    _testSubmitted = false;
     _shuffle = false;
     _renderApp();
     checkUrlForSharedQuiz();
@@ -179,10 +143,7 @@ D. Local Councils`;
   function destroy() {
     _stopTestTimer();
     _destroyHighlighter();
-    if (_tooltipEl && _tooltipEl.parentNode) {
-      _tooltipEl.parentNode.removeChild(_tooltipEl);
-      _tooltipEl = null;
-    }
+    activeListeners?.abort();
     _decks = null;
     _container = null;
   }
@@ -250,7 +211,7 @@ D. Local Councils`;
     var deck = {
       id: String(Date.now()),
       title: title.trim(),
-      sections: parsed.sections,
+      sections: indexSections(parsed.sections),
       createdAt: Date.now()
     };
     _decks.unshift(deck); // Newest first
@@ -263,6 +224,8 @@ D. Local Councils`;
    * @param {string} id
    */
   function _deleteDeck(id) {
+    _clearPracticeProgress(id);
+    try { localStorage.removeItem('hub_quiz_marks_' + id); } catch {}
     _decks = _decks.filter(function (d) { return d.id !== id; });
     _saveDecks();
   }
@@ -293,6 +256,8 @@ D. Local Councils`;
       gridHtml = `
         <div class="deck-grid">
           ${decks.map(deck => {
+            const saved = _loadPracticeProgress(deck.id);
+            const done = Object.values(saved?.answeredMap || {}).filter(s => s === "correct" || s === "incorrect").length;
             const questionCount = deck.sections.reduce((sum, s) => sum + s.questions.length, 0);
             const sectionCount = deck.sections.length;
             return `
@@ -308,15 +273,15 @@ D. Local Councils`;
                   </button>
                 </div>
                 <p class="deck-card-meta">
-                  ${questionCount} question${questionCount !== 1 ? 's' : ''}
-                  ${sectionCount > 1 ? ` · ${sectionCount} sections` : ''}
+                  ${questionCount} câu · ${sectionCount} phần
+                  ${saved ? `<br>${saved.finished ? 'Phiên gần nhất' : 'Đang học'} · ${done}/${saved.shuffledQuestions?.reduce((n,s) => n+s.questions.length,0) || questionCount} câu đã trả lời` : ''}
                 </p>
                 <div class="deck-card-actions">
                   <button class="deck-play-btn" data-action="play" data-deck-id="${_escAttr(deck.id)}">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
                       <polygon points="4,2 14,8 4,14"/>
                     </svg>
-                    Play
+                    ${saved ? 'Mở phiên đã lưu' : 'Bắt đầu học'}
                   </button>
                   <button class="hub-quiz-share-btn" data-action="share" data-deck-id="${_escAttr(deck.id)}"
                           title="Share this deck" aria-label="Share ${_escAttr(deck.title)}">
@@ -339,7 +304,7 @@ D. Local Councils`;
       <div class="tab-content quiz-app">
         <!-- Header row -->
         <div class="quiz-header-row">
-          <h2 class="section-header" style="margin-bottom:0;">Quiz Decks</h2>
+          <h2 class="section-header" style="margin-bottom:0;">Thư viện Quiz</h2>
           <span class="quiz-badge">${hasDecks ? decks.length + ' deck' + (decks.length !== 1 ? 's' : '') : 'Empty'}</span>
         </div>
 
@@ -350,13 +315,14 @@ D. Local Councils`;
               <line x1="9" y1="3" x2="9" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               <line x1="3" y1="9" x2="15" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
-            Create New Deck
+            Tạo bộ đề
           </button>
           <button class="btn btn-secondary deck-ai-btn" id="btn-ai-generate">
             <span class="ai-btn-icon">✨</span> AI Generate
           </button>
         </div>
 
+        ${hasDecks ? '<div class="sq-config"><label>Tìm bộ đề <input type="search" id="sq-search" placeholder="Tên bộ đề"></label><label><input type="checkbox" id="sq-ongoing"> Đang học</label></div><p hidden id="sq-no-decks">Không tìm thấy bộ đề phù hợp.</p>' : ''}
         ${hasDecks ? gridHtml : `
           <!-- Empty state -->
           <div class="empty-state">
@@ -458,6 +424,21 @@ D. Local Councils`;
 
     // --- Bind events ---
 
+    function filterDecks() {
+      const query = _container.querySelector('#sq-search').value.trim().toLocaleLowerCase();
+      const ongoing = _container.querySelector('#sq-ongoing').checked;
+      let visible = 0;
+      _container.querySelectorAll('.deck-grid .deck-card').forEach(card => {
+        const deck = _getDeckById(card.dataset.deckId);
+        const saved = ongoing && _loadPracticeProgress(deck.id);
+        const show = deck.title.toLocaleLowerCase().includes(query) && (!ongoing || (saved && !saved.finished));
+        card.style.display = show ? '' : 'none';
+        if (show) visible++;
+      });
+      _container.querySelector('#sq-no-decks').hidden = visible > 0;
+    }
+    _container.querySelector('#sq-search')?.addEventListener('input',filterDecks);
+    _container.querySelector('#sq-ongoing')?.addEventListener('change',filterDecks);
     // Create deck buttons (header + empty state)
     const btnCreate = _container.querySelector('#btn-create-deck');
     const btnCreateFirst = _container.querySelector('#btn-create-first');
@@ -465,7 +446,7 @@ D. Local Councils`;
     if (btnCreateFirst) btnCreateFirst.addEventListener('click', () => { _mode = 'editor'; _renderApp(); });
 
     // Play, Share, and Delete buttons on deck cards (delegated)
-    _container.addEventListener('click', function (e) {
+    _container.querySelector('.deck-grid')?.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-action]');
       if (!btn) return;
       e.stopPropagation();
@@ -570,13 +551,11 @@ D. Local Councils`;
     }
 
     _currentDeck = deck;
-    _quizData = { sections: deck.sections };
+    _quizData = { sections: indexSections(deck.sections) };
     _mode = 'mode-select';
     _answeredMap = {};
     _selectedMap = {};
     _testMode = false;
-    _testTimeRemaining = 0;
-    _testSubmitted = false;
     _shuffle = false;
     _renderApp();
     _container.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -611,7 +590,7 @@ D. Local Councils`;
           <button class="btn btn-ghost" id="btn-back-library" style="padding:6px 14px;">
             ⬅ Back
           </button>
-          <h2 class="section-header" style="margin-bottom:0;">Create New Deck</h2>
+          <h2 class="section-header" style="margin-bottom:0;">Tạo bộ đề</h2>
           <span class="quiz-badge">Editor</span>
         </div>
 
@@ -834,52 +813,54 @@ D. Local Councils`;
     (_currentDeck.sections || []).forEach(s => { totalQuestions += s.questions.length; });
 
     // Check for saved practice progress
-    const hasProgress = _hasPracticeProgress(_currentDeck.id);
-    const progressData = hasProgress ? _loadPracticeProgress(_currentDeck.id) : null;
+    const progressData = _loadPracticeProgress(_currentDeck.id);
+    const hasProgress = !!progressData;
 
     _container.innerHTML = `
       <div class="tab-content quiz-app">
         <div class="quiz-header-row">
-          <button class="btn btn-ghost" id="btn-back-from-select" style="padding:6px 14px;">⬅ Back</button>
+          <button class="btn btn-ghost" id="btn-back-from-select" style="padding:6px 14px;">← Quay lại</button>
           <h2 class="section-header" style="margin-bottom:0;">${_esc(deckTitle)}</h2>
-          <span class="quiz-badge">${totalQuestions} Qs</span>
+          <span class="quiz-badge">${totalQuestions} câu</span>
         </div>
 
         <div class="mode-select-container">
           <div class="mode-select-card glass-card" id="mode-practice">
             <div class="mode-select-icon">📝</div>
-            <h3>Practice Mode</h3>
-            <p>Answer questions at your own pace. Get immediate feedback after each answer. No time limit.</p>
+            <h3>Luyện tập</h3>
+            <p>Chọn đáp án rồi nhấn Kiểm tra để xem phản hồi. Phiên được lưu trên thiết bị.</p>
             <button class="btn btn-primary" id="btn-start-practice" data-mode="practice">
-              ${hasProgress ? 'Continue Practice' : 'Start Practice'}
+              ${hasProgress ? (progressData.finished ? 'Xem kết quả' : 'Tiếp tục luyện tập') : 'Bắt đầu luyện tập'}
             </button>
             ${hasProgress ? `
               <button class="btn btn-ghost" id="btn-restart-practice" style="margin-top: 8px; width: 100%;" data-action="restart">
-                Start Over
+                Bắt đầu lại
               </button>
             ` : ''}
           </div>
 
           <div class="mode-select-card glass-card" id="mode-test">
             <div class="mode-select-icon">⏱️</div>
-            <h3>Test Mode</h3>
-            <p>Simulate a real exam. Timer counts down — submit before time runs out. No feedback until you finish.</p>
+            <h3>Kiểm tra</h3>
+            <p>Đổi lựa chọn bất cứ lúc nào trước khi nộp. Bài tự nộp khi hết giờ.</p>
             <div class="mode-test-time">
-              <label for="test-time-input">Time limit (minutes):</label>
-              <input type="number" id="test-time-input" class="form-group input" value="45" min="1" max="180" step="1">
+              <label for="test-time-input">Giới hạn phút (0 = tự do)</label>
+              <input type="number" id="test-time-input" class="form-group input" value="45" min="0" max="180" step="1">
             </div>
-            <button class="btn btn-accent" data-mode="test">Start Test</button>
+            <button class="btn btn-accent" data-mode="test">Bắt đầu kiểm tra</button>
           </div>
         </div>
 
-        <!-- Shuffle Options Container — Bulletproof Layout -->
+        <details class="sq-settings"><summary>Tùy chọn cho phiên mới</summary>
+        <div class="sq-config"><label>Cách hiển thị <select id="sq-layout-choice"><option value="single">Từng câu</option><option value="list">Danh sách</option></select></label>
+        <label><input id="sq-instant" type="checkbox"> Chấm ngay khi chọn trong luyện tập</label></div>
         <div class="mode-shuffle-container glass-card">
           <div class="mode-shuffle-row">
             <div class="mode-shuffle-info">
               <span class="mode-shuffle-icon" aria-hidden="true">🔀</span>
               <div class="mode-shuffle-text">
-                <span class="mode-shuffle-label">Shuffle Questions</span>
-                <span class="mode-shuffle-hint">Randomize question order</span>
+                <span class="mode-shuffle-label">Đảo câu hỏi</span>
+                <span class="mode-shuffle-hint">Thay đổi thứ tự câu trong mỗi phần</span>
               </div>
             </div>
             <label class="toggle-switch" title="Toggle shuffle questions">
@@ -894,8 +875,8 @@ D. Local Councils`;
             <div class="mode-shuffle-info">
               <span class="mode-shuffle-icon" aria-hidden="true">🔀</span>
               <div class="mode-shuffle-text">
-                <span class="mode-shuffle-label">Shuffle Answers</span>
-                <span class="mode-shuffle-hint">Randomize A, B, C, D options</span>
+                <span class="mode-shuffle-label">Đảo đáp án</span>
+                <span class="mode-shuffle-hint">Thay đổi vị trí đáp án trong câu</span>
               </div>
             </div>
             <label class="toggle-switch" title="Toggle shuffle answers">
@@ -906,13 +887,13 @@ D. Local Councils`;
             </label>
           </div>
 
-          <!-- Custom Study Range — Compact Unified Pill (matches toggle height) -->
+          <!-- Phạm vi câu hỏi — Compact Unified Pill (matches toggle height) -->
           <div class="mode-shuffle-row mode-range-row">
             <div class="mode-shuffle-info">
               <span class="mode-shuffle-icon" aria-hidden="true">📍</span>
               <div class="mode-shuffle-text">
-                <span class="mode-shuffle-label">Custom Study Range</span>
-                <span class="mode-shuffle-hint">Study specific questions by global index (1-${totalQuestions})</span>
+                <span class="mode-shuffle-label">Phạm vi câu hỏi</span>
+                <span class="mode-shuffle-hint">Chọn câu theo số thứ tự (1-${totalQuestions})</span>
               </div>
             </div>
             <div class="mode-range-pill" id="mode-range-pill">
@@ -942,6 +923,7 @@ D. Local Councils`;
             </div>
           </div>
         </div>
+        </details>
       </div>
     `;
 
@@ -994,6 +976,7 @@ D. Local Councils`;
 
     if (btnStartPractice) {
       btnStartPractice.addEventListener('click', () => {
+        if (progressData) return _resumePracticeSession(progressData);
         const shuffleQs = _container.querySelector('#hub-toggle-shuffle-qs');
         const shuffleAns = _container.querySelector('#hub-toggle-shuffle-ans');
         _shuffle = shuffleQs ? shuffleQs.checked : false;
@@ -1008,24 +991,15 @@ D. Local Councils`;
           _quizData = _sliceQuizData(range.start, range.end);
         }
 
-        if (hasProgress && progressData) {
-          // Resume from saved progress
-          _resumePracticeSession(progressData);
-        } else {
-          // Fresh start
-          if (_shuffle || _shuffleAnswers) {
-            _shuffleQuizData();
-          }
-          _testMode = false;
-          _startPlaySession();
-        }
+        if (_shuffle || _shuffleAnswers) _shuffleQuizData();
+        _testMode = false;
+        _startPlaySession();
       });
     }
 
     if (btnRestartPractice) {
       btnRestartPractice.addEventListener('click', () => {
-        // Clear progress and start fresh
-        _clearPracticeProgress(_currentDeck.id);
+        if (!confirm("Thay thế phiên luyện tập đã lưu?")) return;
         const shuffleQs = _container.querySelector('#hub-toggle-shuffle-qs');
         const shuffleAns = _container.querySelector('#hub-toggle-shuffle-ans');
         _shuffle = shuffleQs ? shuffleQs.checked : false;
@@ -1069,11 +1043,9 @@ D. Local Councils`;
           _shuffleQuizData();
         }
         const timeInput = _container.querySelector('#test-time-input');
-        const minutes = timeInput ? Math.max(1, Math.min(180, parseInt(timeInput.value, 10) || 45)) : 45;
+        const minutes = timeInput?.value ? Math.max(0, Math.min(180, Math.round(Number(timeInput.value)))) : 45;
         _testMode = true;
         _testTimeLimit = minutes * 60;
-        _testTimeRemaining = _testTimeLimit;
-        _testSubmitted = false;
         _startPlaySession();
       });
     });
@@ -1099,7 +1071,7 @@ D. Local Councils`;
     const clonedSections = _quizData.sections.map(section => ({
       title: section.title,
       questions: section.questions.map(q => ({
-        text: q.text,
+        ...q,
         options: q.options.map(opt => ({ ...opt }))
       }))
     }));
@@ -1132,8 +1104,7 @@ D. Local Councils`;
     // 3. COMMIT: replace _quizData.sections with the processed clone
     _quizData = { sections: clonedSections };
 
-    // 4. CACHE the final processed state for progress persistence
-    _shuffledQuestionsCache = _quizData.sections;
+
   }
 
   /**
@@ -1190,844 +1161,378 @@ D. Local Councils`;
     return { sections: newSections };
   }
 
+  let rows = [];
+  let current = 0;
+  let flags = {};
+  let finished = false;
+  let listView = false;
+  let instantGrade = false;
+  let navFilter = 'all';
+  let reviewing = null;
+  let marks = {};
+  let undoMark = null;
+  let saveMessage = '';
+  let markMessage = '';
+  let deadline = 0;
+  let activeListeners;
+
+  function indexSections(sections, prefix = 'q') {
+    return sections.map((section, si) => ({
+      ...section,
+      questions: section.questions.map((q, qi) => ({
+        ...q, studyId: q.studyId || prefix + si + '-' + qi,
+        options: q.options.map((o, oi) => ({ ...o, studyId: o.studyId || 'o' + oi }))
+      }))
+    }));
+  }
+
+  function setupRoom() {
+    rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
+      q, key: si + '-' + qi, section: s.title || 'Phần ' + (si + 1)
+    })));
+    current = 0;
+    flags = {};
+    reviewing = null;
+    navFilter = 'all';
+    finished = false;
+    listView = _container.querySelector('#sq-layout-choice')?.value === 'list';
+    instantGrade = !!_container.querySelector('#sq-instant')?.checked;
+    undoMark = null;
+    markMessage = '';
+    saveMessage = '';
+    marks = {};
+    try { marks = JSON.parse(localStorage.getItem(markKey()) || '{}') || {}; }
+    catch { markMessage = 'Chưa đọc được highlight trên thiết bị.'; }
+    deadline = Date.now() + _testTimeLimit * 1000;
+  }
+
+  function persistPractice() {
+    if (_testMode || reviewing) return;
+    try {
+      localStorage.setItem(_getProgressKey(_currentDeck.id), JSON.stringify({
+        shuffledQuestions: _quizData.sections, answeredMap: _answeredMap, selectedMap: _selectedMap,
+        shuffleEnabled: _shuffle, shuffleAnswersEnabled: _shuffleAnswers,
+        currentIndex: current, flags, finished, listView, instantGrade, savedAt: Date.now(), version: 2
+      }));
+      saveMessage = 'Đã lưu trên thiết bị';
+    } catch { saveMessage = 'Chưa lưu được phiên trên thiết bị'; }
+  }
+
   function _startPlaySession() {
+    if (!_quizData.sections.some(s => s.questions.length)) return _showToast('Bộ đề chưa có câu hỏi.');
+    setupRoom();
+    persistPractice();
     _mode = 'play';
     _renderApp();
-    _container.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  /**
-   * Resume a practice session from saved progress data.
-   * Restores quiz state and renders the play mode.
-   * @param {Object} progressData - The saved progress object
-   */
-  function _resumePracticeSession(progressData) {
-    if (!_quizData || !progressData) return;
-
-    // Restore shuffle states
-    _shuffle = progressData.shuffleEnabled || false;
-    _shuffleAnswers = progressData.shuffleAnswersEnabled || false;
-
-    // Restore the shuffled questions if they were saved
-    if (progressData.shuffledQuestions) {
-      _quizData = {
-        sections: progressData.shuffledQuestions
-      };
-      _shuffledQuestionsCache = progressData.shuffledQuestions;
-    } else if (_shuffle || _shuffleAnswers) {
-      _shuffleQuizData();
-    }
-
-    // Restore answered/selected maps
-    _answeredMap = progressData.answeredMap || {};
-    _selectedMap = progressData.selectedMap || {};
-
-    _testMode = false;
-    _testSubmitted = false;
-    _mode = 'play';
-    _renderApp();
-    _container.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  /* ==========================================================
-     TEST TIMER LOGIC
-     ========================================================== */
-
-  function _startTestTimer() {
-    if (_testTimerId) return;
-    // Initialize the progress ring on start
-    _updateTimerRing(1.0); // Start at 100%
-    _testTimerId = setInterval(() => {
-      _testTimeRemaining--;
-      _updateTimerDisplay();
-
-      if (_testTimeRemaining <= 0) {
-        _stopTestTimer();
-        _testSubmitted = true;
-        // Disable all option buttons
-        _container.querySelectorAll('.quiz-option').forEach(b => b.disabled = true);
-        alert("⏰ Time's Up! Click OK to see your results.");
-        _submitTest();
+  function _resumePracticeSession(data) {
+    _shuffle = !!data.shuffleEnabled;
+    _shuffleAnswers = !!data.shuffleAnswersEnabled;
+    if (data.shuffledQuestions?.length) {
+      // Keep old shuffled snapshots intact, including their original answer letters.
+      const fallback = 'legacy-' + (data.savedAt || 0) + '-';
+      const sections = indexSections(data.shuffledQuestions, fallback);
+      if (data.version !== 2) {
+        // Recover source identities only for unambiguous matches in a legacy shuffled snapshot.
+        const signature = q => JSON.stringify([q.text, q.options.map(o => JSON.stringify([o.text, !!o.isCorrect])).sort()]);
+        const byContent = new Map();
+        for (const section of _quizData.sections) {
+          for (const q of section.questions) {
+            const key = signature(q);
+            byContent.set(key,byContent.has(key) ? null : q);
+          }
+        }
+        for (const section of sections) {
+          for (const q of section.questions) {
+            const source = byContent.get(signature(q));
+            if (!source) continue;
+            q.studyId = source.studyId;
+            for (const o of q.options) {
+              const matches = source.options.filter(opt => opt.text === o.text && !!opt.isCorrect === !!o.isCorrect);
+              o.studyId = matches.length === 1 ? matches[0].studyId : fallback + o.letter;
+            }
+          }
+        }
       }
-    }, 1000);
+      _quizData = {sections};
+    }
+    setupRoom();
+    _answeredMap = data.answeredMap || {};
+    _selectedMap = data.selectedMap || {};
+    current = Math.max(0, Math.min(rows.length - 1, Number(data.currentIndex) || 0));
+    flags = data.flags || {};
+    listView = !!data.listView;
+    instantGrade = !!data.instantGrade;
+    finished = !!data.finished;
+    _mode = 'play';
+    persistPractice();
+    _renderApp();
   }
 
   function _stopTestTimer() {
-    if (_testTimerId) {
-      clearInterval(_testTimerId);
-      _testTimerId = null;
-    }
+    clearInterval(_testTimerId);
+    _testTimerId = null;
   }
 
-  function _formatTime(seconds) {
-    const m = Math.floor(Math.max(0, seconds) / 60);
-    const s = Math.max(0, seconds) % 60;
-    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  function tickTimer() {
+    if (!_testMode || !_testTimeLimit || finished || _mode !== 'play') return;
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const clock = _container.querySelector('[data-clock]');
+    if (clock) clock.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    if (!left) finishRound();
   }
 
-  function _updateTimerDisplay() {
-    // Update the SVG timer ring in the sticky header
-    const progress = _testTimeRemaining / Math.max(1, _testTimeLimit);
-    _updateTimerRing(progress);
+  const statusLabels = { correct: '✓ Đúng', incorrect: '✕ Sai', revealed: '◉ Đã xem đáp án',
+    unanswered: '○ Chưa làm', selected: '● Đã chọn', flagged: '☆ Đánh dấu' };
 
-    // Update the text inside the ring
-    const textEl = document.getElementById('quiz-timer-ring-text');
-    if (textEl) {
-      textEl.textContent = _formatTime(_testTimeRemaining);
-    }
-
-    // Add/remove danger state classes on the wrapper
-    const wrapper = document.getElementById('hub-timer-ring-wrapper');
-    if (wrapper) {
-      const urgent = _testTimeRemaining <= 60;
-      const warning = _testTimeRemaining <= 300 && !urgent;
-      wrapper.classList.toggle('timer-urgent', urgent);
-      wrapper.classList.toggle('timer-warning', warning);
-    }
+  function statusOf(key) {
+    if (_answeredMap[key]) return _answeredMap[key];
+    return _testMode && _selectedMap[key] ? 'selected' : 'unanswered';
   }
 
-  /**
-   * Update the SVG progress ring based on progress (0 to 1)
-   * @param {number} progress - 1.0 = full, 0.0 = empty
-   */
-  function _updateTimerRing(progress) {
-    const progressEl = document.getElementById('quiz-timer-ring-progress');
-    if (!progressEl) return;
-
-    const circumference = 2 * Math.PI * 24; // r = 24
-    const offset = circumference * (1 - progress);
-    progressEl.style.strokeDashoffset = offset;
+  function counts() {
+    const totals = { correct: 0, incorrect: 0, revealed: 0, unanswered: 0, selected: 0 };
+    rows.forEach(row => totals[statusOf(row.key)]++);
+    return totals;
   }
 
-  function _submitTest() {
+  function grade(row) {
+    const answer = row.q.options.find(o => o.letter === _selectedMap[row.key]);
+    if (!answer) return;
+    _answeredMap[row.key] = answer.isCorrect ? 'correct' : 'incorrect';
+  }
+
+  function finishRound() {
+    if (finished) return;
+    if (_testMode) rows.forEach(grade);
+    else rows.forEach(({key}) => { if (!_answeredMap[key]) delete _selectedMap[key]; });
+    if (!reviewing) _incrementQuizCount();
+    finished = true;
     _stopTestTimer();
-
-    // Clear practice progress on test completion
-    if (_currentDeck) {
-      _clearPracticeProgress(_currentDeck.id);
-    }
-
-    // Re-render in completed state showing all answers + score
-    // First, calculate score
-    let total = 0, correct = 0;
-    if (_quizData) {
-      _quizData.sections.forEach(function (section, si) {
-        const qs = section.questions;
-        total += qs.length;
-        qs.forEach(function (q, qi) {
-          if (_answeredMap[si + '-' + qi] === 'correct') correct++;
-        });
-      });
-    }
-
-    // Reveal all unanswered questions
-    _revealAllAnswers();
+    navFilter = 'all';
+    persistPractice();
     _renderPlayMode();
-
-    // After re-render, update all navigator buttons to reflect final states (correct/incorrect)
-    if (_quizData) {
-      _quizData.sections.forEach(function (section, si) {
-        section.questions.forEach(function (q, qi) {
-          _updateNavigatorBtn(si, qi);
-        });
-      });
-    }
-
-    // Scroll to results
-    setTimeout(() => {
-      const banner = _container.querySelector('.quiz-complete-banner');
-      if (banner) banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 200);
+    _container.querySelector('.sq-results')?.focus();
   }
 
-  /* ==========================================================
-     STATE 4 — PLAY MODE
-     (Interactive quiz — with optional test mode timer)
-     ========================================================== */
+  function renderQuestion(row, i) {
+    const { q, key } = row;
+    const status = statusOf(key);
+    const graded = !!_answeredMap[key] || finished;
+    const selected = _selectedMap[key];
+    const solution = q.options.filter(o => o.isCorrect).map(o => o.letter).join(', ');
+    return `<article class="sq-card" id="sq-q-${i}" data-row="${i}" tabindex="-1">
+      <header><span>${_esc(row.section)} · Câu ${i + 1}/${rows.length}</span>
+      <button data-do="flag" aria-pressed="${!!flags[key]}">${flags[key] ? '★ Đã đánh dấu' : '☆ Đánh dấu'}</button></header>
+      <h2 data-field="prompt">${fieldHtml(q, 'prompt', q.text)}</h2>
+      <div class="sq-options">${q.options.map(o => {
+        const picked = selected === o.letter;
+        const field = 'option-' + o.studyId;
+        const outcome = graded && o.isCorrect ? 'correct' : graded && picked ? 'incorrect' : '';
+        return `<button class="sq-option ${outcome}" data-do="pick" data-letter="${_escAttr(o.letter)}"
+          aria-pressed="${picked}" aria-disabled="${graded}"><b>${_esc(o.letter)}</b>
+          <span data-field="${_escAttr(field)}">${fieldHtml(q, field, o.text)}</span>
+          <small>${outcome === 'correct' ? '✓ Đúng' : outcome === 'incorrect' ? '✕ Sai' : picked ? '●' : ''}</small></button>`;
+      }).join('')}</div>
+      ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · Đáp án ${_esc(solution)}
+        ${q.explanation ? `<p data-field="why">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
+      <details class="sq-note"><summary>Ghi chú của tôi${noteFor(q) ? ' •' : ''}</summary>
+        <textarea aria-label="Ghi chú cho câu hỏi" rows="3" maxlength="4000" data-note>${_esc(noteFor(q))}</textarea>
+        </details>
+      <footer>
+        ${!graded && !_testMode ? `<button data-do="reveal">Xem đáp án</button>
+        ${instantGrade ? '' : `<button class="sq-primary" data-do="grade" ${selected ? '' : 'disabled'}>Kiểm tra</button>`}` : ''}
+        ${!listView && i > 0 ? '<button data-do="prev">Câu trước</button>' : ''}
+        ${!listView && i < rows.length - 1 ? '<button data-do="next">Câu tiếp →</button>' : ''}
+      </footer></article>`;
+  }
+
+  function reviewMatches(row, group) {
+    if (group === 'flagged') return !!flags[row.key];
+    if (group === 'needs') return !!flags[row.key] || ['incorrect','revealed','unanswered'].includes(statusOf(row.key));
+    return group === statusOf(row.key);
+  }
+
+  function resultsHtml(t) {
+    const answered = t.correct + t.incorrect;
+    const accuracy = answered ? Math.round(100 * t.correct / answered) + '%' : 'Chưa có dữ liệu';
+    const groups = [['needs','Tất cả câu cần củng cố'], ['incorrect','Câu sai'], ['revealed','Đã xem đáp án'],
+      ['flagged','Đã đánh dấu'], ['unanswered','Chưa làm']].filter(([g]) => rows.some(r => reviewMatches(r,g)));
+    return `<section class="sq-results" tabindex="-1"><h2>${reviewing ? 'Kết quả lượt ôn' : 'Kết quả lượt đầu'}</h2>
+      <p><strong>${accuracy}</strong> độ chính xác · ${t.correct}/${answered} câu tự trả lời đúng</p>
+      <p>✓ ${t.correct} đúng · ✕ ${t.incorrect} sai · ◉ ${t.revealed} đã xem · ○ ${t.unanswered} chưa làm</p>
+      ${reviewing ? '<button data-do="restore">Về kết quả lượt đầu</button>' : groups.length ? `<select aria-label="Nhóm câu để ôn" data-review-group>
+        ${groups.map(([g,label]) => `<option value="${g}">${label} (${rows.filter(r => reviewMatches(r,g)).length})</option>`).join('')}</select>
+        <button class="sq-primary" data-do="review">Ôn lại</button>` : ''}</section>`;
+  }
+
+  function noteFor(q) {
+    const note = marks[fieldKey(q,'note')];
+    return note?.source === q.text ? note.body : '';
+  }
+
+  function notebookHtml() {
+    const items = rows.map(({q}, i) => {
+      const entries = [['prompt',q.text], ...q.options.map(o => ['option-'+o.studyId,o.text])];
+      if (finished || _answeredMap[rows[i].key]) entries.push(['why',q.explanation]);
+      const excerpts = entries.flatMap(([field,raw]) => {
+        const entry = marks[fieldKey(q,field)];
+        if (!entry || entry.text !== plain(raw)) return [];
+        return entry.parts.filter(p => Object.hasOwn(inks,p.color)).map(p =>
+          `<li><mark class="sq-ink sq-${p.color}">${_esc(entry.text.slice(p.start,p.end))}</mark></li>`);
+      });
+      const note = noteFor(q);
+      if (!note && !excerpts.length) return '';
+      return `<article><button data-do="jump" data-index="${i}">Mở câu ${i+1}</button>
+        ${excerpts.length ? '<ul>' + excerpts.join('') + '</ul>' : ''}
+        ${note ? `<p>${_esc(note)}</p>` : ''}</article>`;
+    }).join('');
+    return items || '<p>Chọn đoạn văn bản trong một câu để tô màu, hoặc mở Ghi chú của tôi.</p>';
+  }
+
+  function navigatorHtml() {
+    const filters = ['all','unanswered','flagged', ...(_testMode && !finished ? ['selected'] : ['incorrect','revealed'])];
+    return `<label>Lọc câu <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
+      ${statusLabels[f] || 'Tất cả'}</option>`).join('')}</select></label>
+      <div class="sq-grid">${rows.map((r,i) => {
+        const status = statusOf(r.key);
+        if (navFilter !== 'all' && !reviewMatches(r,navFilter)) return '';
+        return `<button data-do="jump" data-index="${i}" aria-current="${i === current}" aria-label="Câu ${i+1}, ${statusLabels[status]}${flags[r.key] ? ', đã đánh dấu' : ''}">
+          ${i+1}<small>${statusLabels[status].split(' ')[0]}${flags[r.key] ? '★' : ''}</small></button>`;
+      }).join('') || '<p>Không có câu phù hợp.</p>'}</div>`;
+  }
 
   function _renderPlayMode() {
-    if (!_quizData || !_container || !_currentDeck) return;
-
-    const sections = _quizData.sections;
-    const deckTitle = _currentDeck.title;
-
-    // Count stats
-    let totalQuestions = 0;
-    let answeredCount = 0;
-    let correctCount = 0;
-    sections.forEach(function (section, si) {
-      const qs = section.questions;
-      totalQuestions += qs.length;
-      qs.forEach(function (q, qi) {
-        const key = `${si}-${qi}`;
-        if (_answeredMap[key]) {
-          answeredCount++;
-          if (_answeredMap[key] === 'correct') correctCount++;
-        }
-      });
+    activeListeners?.abort();
+    activeListeners = new AbortController();
+    const t = counts();
+    const answered = t.correct + t.incorrect + t.selected;
+    const percent = Math.round(100 * answered / Math.max(rows.length,1));
+    _container.innerHTML = `<div class="tab-content sq-room">
+      <header class="sq-title"><button data-do="back">← Thư viện</button><h1>${_esc(_currentDeck.title)}</h1>
+      <span>${reviewing ? 'Ôn lại' : _testMode ? 'Kiểm tra' : 'Luyện tập'}</span></header>
+      <section class="sq-hp"><div><strong>ϟ Study HP</strong><span>${answered}/${rows.length} câu ${_testMode && !finished ? 'đã chọn' : 'đã trả lời'} · ${percent}%</span></div>
+      <progress aria-label="Tiến trình làm bài" max="${rows.length}" value="${answered}"></progress>
+      <div class="sq-sub"><span>${_testMode && !finished ? (_testTimeLimit ? 'Còn lại <b data-clock></b>' : 'Không giới hạn thời gian') : `✓ ${t.correct} đúng · ✕ ${t.incorrect} sai · ◉ ${t.revealed} đã xem`}</span>
+      <span role="status">${_esc(markMessage || saveMessage)}</span></div></section>
+      ${finished ? resultsHtml(t) : ''}
+      <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? 'Xem từng câu' : 'Xem danh sách'}</button>
+      <button data-do="notebook">Sổ tay phiên học</button>
+      <button class="sq-map-open" data-do="map">Bản đồ câu hỏi</button>
+      ${undoMark ? '<button data-do="undo">Hoàn tác tô màu</button>' : ''}</div>
+      ${listView ? rows.map(renderQuestion).join('') : renderQuestion(rows[current], current)}
+      <div class="sq-end">${!finished && !_testMode && t.unanswered ? '<button data-do="reveal-all">Xem toàn bộ đáp án</button>' : ''}
+      ${finished && !reviewing ? '<button data-do="retry">Làm lại phiên</button>' : ''}
+      ${!finished ? `<button data-do="finish">${_testMode ? 'Nộp bài' : 'Kết thúc lượt học'}</button>` : ''}
+      ${reviewing && !finished ? '<button data-do="restore">Về kết quả lượt đầu</button>' : ''}</div></section>
+      <aside class="sq-map"><h2>Bản đồ câu hỏi</h2>${navigatorHtml()}</aside></div>
+      <dialog class="sq-sheet sq-nav-sheet" aria-label="Bản đồ câu hỏi"><header><h2>Bản đồ câu hỏi</h2><button data-do="close">Đóng</button></header>${navigatorHtml()}</dialog>
+      <dialog class="sq-sheet sq-notebook" aria-label="Sổ tay phiên học"><header><h2>Sổ tay phiên học</h2><button data-do="close">Đóng</button></header><div></div></dialog></div>`;
+    const room = _container.querySelector('.sq-room');
+    room.addEventListener('click', roomClick);
+    room.addEventListener('input', e => {
+      if (!e.target.matches('[data-note]')) return;
+      const q = rows[Number(e.target.closest('[data-row]').dataset.row)].q;
+      const key = fieldKey(q,'note');
+      if (e.target.value.trim()) marks[key] = {source:q.text,body:e.target.value};
+      else delete marks[key];
+      saveMarks();
+      room.querySelector('.sq-sub [role=status]').textContent = markMessage || 'Đã lưu ghi chú';
     });
-    const allAnswered = answeredCount === totalQuestions;
+    room.addEventListener('change', e => {
+      if (!e.target.matches('[data-filter]')) return;
+      navFilter = e.target.value;
+      room.querySelectorAll('.sq-map,.sq-nav-sheet').forEach(map => {
+        const label = map.querySelector('label');
+        map.querySelector('.sq-grid').remove();
+        label.outerHTML = navigatorHtml();
+      });
+      (room.querySelector('.sq-nav-sheet[open] select') || room.querySelector('.sq-map select'))?.focus();
+    });
+    initMarks(room);
+    if (_testMode && _testTimeLimit && !finished && !_testTimerId) _testTimerId = setInterval(tickTimer,500);
+    tickTimer();
+  }
 
-    // Build sections HTML
-    const sectionsHtml = sections.map(function (section, si) {
-      const questionsHtml = section.questions.map(function (q, qi) {
-        const key = `${si}-${qi}`;
-        const selected = _selectedMap[key] || null;
-        const answered = !!_answeredMap[key];
-        const isTestActive = _testMode && !_testSubmitted;
-
-        return `
-          <div class="quiz-question-card glass-card" id="q-card-${si}-${qi}">
-            <!-- Question number + text -->
-            <div class="quiz-question-header">
-              <span class="quiz-question-num">Q${qi + 1}</span>
-              <p class="quiz-question-text">${_escPreserveBr(q.text)}</p>
-            </div>
-
-            <!-- Options grid -->
-            <div class="quiz-options" data-si="${si}" data-qi="${qi}">
-              ${q.options.map(opt => {
-                let optClass = 'quiz-option glass';
-                let iconHtml = '';
-                let disableBtn = false;
-
-                if (isTestActive) {
-                  // TEST MODE (unsubmitted): only show neutral selection, NO right/wrong reveal
-                  if (selected === opt.letter) {
-                    optClass += ' option-selected';
-                  }
-                  disableBtn = false; // Keep enabled for selection
-                } else if (answered) {
-                  // PRACTICE MODE or TEST SUBMITTED: reveal correct/incorrect
-                  disableBtn = true;
-                  if (opt.isCorrect) {
-                    optClass += ' option-correct';
-                    iconHtml = '<span class="option-icon">✓</span>';
-                  } else if (selected === opt.letter && !opt.isCorrect) {
-                    optClass += ' option-incorrect';
-                    iconHtml = '<span class="option-icon">✗</span>';
-                  } else {
-                    optClass += ' option-disabled';
-                  }
-                }
-
-                return `
-                  <button
-                    class="${optClass}"
-                    data-letter="${opt.letter}"
-                    ${disableBtn ? 'disabled' : ''}
-                    aria-label="Option ${opt.letter}: ${_escAttr(opt.text)}"
-                  >
-                    <span class="option-letter">${opt.letter}</span>
-                    <span class="option-text">${_escPreserveBr(opt.text)}</span>
-                    ${iconHtml}
-                  </button>
-                `;
-              }).join('')}
-            </div>
-
-            <!-- Feedback message: HIDDEN in active Test Mode, shown otherwise -->
-            ${(!isTestActive && answered) ? `
-              <div class="quiz-feedback ${_answeredMap[key] === 'correct' ? 'feedback-correct' : 'feedback-incorrect'}">
-                ${_answeredMap[key] === 'correct'
-                  ? '✓ Correct!'
-                  : `✗ Incorrect — the correct answer is <strong>${_getCorrectOptionLetter(q)}</strong>`
-                }
-              </div>
-            ` : ''}
-          </div>
-        `;
-      }).join('');
-
-      // Section wrapper
-      const sectionTitle = section.title || `Section ${si + 1}`;
-      return `
-        <div class="quiz-section">
-          <h3 class="quiz-section-title">${_esc(sectionTitle)}</h3>
-          <div class="quiz-section-count">${section.questions.length} question${section.questions.length !== 1 ? 's' : ''}</div>
-          ${questionsHtml}
-        </div>
-      `;
-    }).join('');
-
-    // Build navigator HTML with continuous global numbering
-    const navigatorHtml = _buildNavigatorHtml(sections, 'nav');
-    const navigatorModalHtml = _buildNavigatorHtml(sections, 'nav-modal');
-
-    _container.innerHTML = `
-      <div class="tab-content quiz-app quiz-app--wide">
-        ${_testSubmitted ? `
-          <div class="test-submitted-banner glass-card">
-            <span>🏁 Test Submitted</span>
-          </div>
-        ` : ''}
-
-        <!-- Wide play layout: main content + navigator sidebar -->
-        <div class="quiz-play-layout">
-          <!-- LEFT COLUMN: Topbar + Questions -->
-          <div class="quiz-play-main">
-            <!-- Top bar: back button + deck title + score + stats -->
-            <div class="quiz-topbar glass-card">
-              <div class="quiz-topbar-left">
-                <button class="btn btn-ghost" id="btn-back-to-decks" style="padding:6px 14px;">
-                  ⬅ Back to Decks
-                </button>
-                <div>
-                  <h2 class="section-header" style="margin-bottom:0;">${_esc(deckTitle)}</h2>
-                </div>
-                <span class="quiz-badge quiz-badge-live">${_testSubmitted ? 'Submitted' : (_testMode ? 'Test' : 'Live')}</span>
-              </div>
-              <div class="quiz-topbar-right">
-                ${_testMode ? `
-                <!-- Test Mode: Circular Timer Ring (replaces Correct/Incorrect stats) -->
-                <div class="quiz-timer-ring-wrapper" id="hub-timer-ring-wrapper">
-                  <div class="quiz-timer-ring">
-                    <svg width="56" height="56" viewBox="0 0 56 56" class="quiz-timer-ring-svg">
-                      <!-- Background track -->
-                      <circle cx="28" cy="28" r="24" fill="none"
-                              stroke="rgba(255,255,255,0.06)" stroke-width="4"/>
-                      <!-- Progress ring -->
-                      <circle cx="28" cy="28" r="24" fill="none"
-                              stroke="var(--accent-primary)"
-                              stroke-width="4" stroke-linecap="round"
-                              stroke-dasharray="${2 * Math.PI * 24}"
-                              stroke-dashoffset="0"
-                              class="quiz-timer-ring-progress"
-                              id="quiz-timer-ring-progress"
-                              style="transition: stroke-dashoffset 0.5s var(--ease-out-expo), stroke 0.3s var(--ease-out-expo);"/>
-                    </svg>
-                    <span class="quiz-timer-ring-text" id="quiz-timer-ring-text">${_formatTime(_testTimeRemaining)}</span>
-                  </div>
-                  <span class="quiz-timer-ring-label">Time Remaining</span>
-                </div>
-                ` : `
-                <!-- Practice Mode: Correct/Incorrect Stats -->
-                <div class="quiz-stats" id="hub-live-stats">
-                  <div class="quiz-stat correct">
-                    <span class="quiz-stat-icon">✓</span>
-                    <span>Correct</span>
-                    <span class="quiz-stat-count" id="hub-live-correct">${correctCount}</span>
-                  </div>
-                  <div class="quiz-stat incorrect">
-                    <span class="quiz-stat-icon">✗</span>
-                    <span>Incorrect</span>
-                    <span class="quiz-stat-count" id="hub-live-wrong">${_getWrongCount()}</span>
-                  </div>
-                </div>
-                `}
-                <!-- Score ring -->
-                <div class="quiz-score-display ${allAnswered ? 'score-complete' : ''}">
-                  <div class="quiz-score-ring">
-                    <svg width="52" height="52" viewBox="0 0 52 52">
-                      <circle cx="26" cy="26" r="22" fill="none"
-                              stroke="rgba(255,255,255,0.06)" stroke-width="4"/>
-                      <circle cx="26" cy="26" r="22" fill="none"
-                              stroke="${allAnswered ? 'var(--success)' : 'var(--accent-primary)'}"
-                              stroke-width="4" stroke-linecap="round"
-                              stroke-dasharray="${2 * Math.PI * 22}"
-                              stroke-dashoffset="${2 * Math.PI * 22 * (1 - (answeredCount / Math.max(totalQuestions, 1)))}"
-                              style="transition: stroke-dashoffset 0.5s var(--ease-out-expo);"/>
-                    </svg>
-                    <span class="quiz-score-text">${correctCount}/${totalQuestions}</span>
-                  </div>
-                  <span class="quiz-score-label">${answeredCount} of ${totalQuestions} answered</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Questions scroll area -->
-            <div class="quiz-sections-container">
-              ${sectionsHtml}
-            </div>
-          </div>
-
-          <!-- RIGHT COLUMN: Desktop Question Navigator Sidebar (sticky) -->
-          <aside class="quiz-navigator" id="quiz-navigator" aria-label="Question Navigator">
-            <div class="quiz-navigator-header">
-              <h3 class="quiz-navigator-title">Navigator</h3>
-              <button class="quiz-navigator-close" id="quiz-navigator-close" aria-label="Close navigator">&times;</button>
-            </div>
-            <div class="quiz-navigator-content">
-              ${navigatorHtml}
-            </div>
-          </aside>
-        </div>
-
-        <!-- Mobile FAB to open navigator -->
-        <button class="quiz-nav-fab" id="quiz-nav-fab" aria-label="Open Question Navigator" title="Question Navigator">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <rect x="3" y="3" width="6" height="6" rx="1" stroke="currentColor" stroke-width="2"/>
-            <rect x="12" y="3" width="6" height="6" rx="1" stroke="currentColor" stroke-width="2"/>
-            <rect x="3" y="12" width="6" height="6" rx="1" stroke="currentColor" stroke-width="2"/>
-            <rect x="12" y="12" width="6" height="6" rx="1" stroke="currentColor" stroke-width="2"/>
-          </svg>
-        </button>
-
-        <!-- Mobile Navigator Modal (glassmorphism) -->
-        <div class="quiz-nav-modal-overlay" id="quiz-nav-modal-overlay" style="display:none;" aria-hidden="true">
-          <div class="quiz-nav-modal glass-card" role="dialog" aria-modal="true" aria-labelledby="nav-modal-title">
-            <div class="quiz-nav-modal-header">
-              <h3 id="nav-modal-title">Question Navigator</h3>
-              <button class="quiz-nav-modal-close" id="quiz-nav-modal-close" aria-label="Close navigator">&times;</button>
-            </div>
-            <div class="quiz-nav-modal-content">
-              ${navigatorModalHtml}
-            </div>
-          </div>
-        </div>
-
-        <!-- Bottom actions -->
-        <div class="quiz-bottom-actions">
-          ${_testMode && !_testSubmitted && !allAnswered ? `
-            <button class="btn btn-accent test-submit-btn" id="btn-submit-test">
-              🏁 Submit Test
-            </button>
-          ` : ''}
-          ${allAnswered ? `
-            <div class="quiz-complete-banner glass-card">
-              <span class="quiz-complete-icon">${correctCount === totalQuestions ? '🏆' : correctCount >= totalQuestions / 2 ? '👍' : '📚'}</span>
-              <span class="quiz-complete-text">
-                ${correctCount === totalQuestions
-                  ? 'Perfect score! All answers correct.'
-                  : `Quiz complete — ${correctCount} out of ${totalQuestions} correct (${Math.round(correctCount / totalQuestions * 100)}%).`}
-              </span>
-            </div>
-          ` : ''}
-          <button class="btn btn-primary" id="btn-reset-quiz">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <path d="M2 8a6 6 0 0 1 10.47-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              <path d="M14 8a6 6 0 0 1-10.47 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              <polyline points="12,2 12,6 8,6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            Retry Quiz
-          </button>
-          ${!allAnswered ? `
-            <button class="btn btn-ghost" id="btn-show-answers">
-              Reveal All Answers
-            </button>
-          ` : ''}
-        </div>
-      </div>
-    `;
-
-    // --- Bind events ---
-
-    // Back to decks
-    const btnBack = _container.querySelector('#btn-back-to-decks');
-    if (btnBack) btnBack.addEventListener('click', () => {
-      // Save progress if in practice mode and quiz not completed
-      if (!_testMode && !_testSubmitted && _currentDeck && _quizData) {
-        const answeredCount = _getAnsweredCount();
-        const totalQuestions = _quizData.sections.reduce((sum, s) => sum + s.questions.length, 0);
-        if (answeredCount > 0 && answeredCount < totalQuestions) {
-          _savePracticeProgress({
-            currentIndex: answeredCount,
-            correctCount: _getCorrectCount(),
-            wrongCount: _getWrongCount(),
-            shuffledQuestions: _shuffledQuestionsCache || (_quizData ? _quizData.sections : null),
-            answeredMap: _answeredMap,
-            selectedMap: _selectedMap
-          });
-        }
+  function roomClick(event) {
+    const btn = event.target.closest('[data-do]');
+    if (!btn || event.defaultPrevented) return;
+    const action = btn.dataset.do;
+    const card = btn.closest('[data-row]');
+    if (card) current = Number(card.dataset.row);
+    const row = rows[current];
+    if (!row) return;
+    if (_testMode && _testTimeLimit && !finished && Date.now() >= deadline) return finishRound();
+    if (action === 'pick' && event.detail && window.getSelection()?.toString().trim()) return;
+    const dialog = _container.querySelector('dialog');
+    switch (action) {
+      case 'map': dialog.showModal(); return;
+      case 'notebook': {
+        const notebook = _container.querySelector('.sq-notebook');
+        notebook.querySelector('div').innerHTML = notebookHtml();
+        notebook.showModal();
+        return;
       }
-
-      _stopTestTimer();
-      _destroyHighlighter();
-      _mode = 'library';
-      _quizData = null;
-      _currentDeck = null;
-      _answeredMap = {};
-      _selectedMap = {};
-      _shuffledQuestionsCache = null;
-      _testMode = false;
-      _testSubmitted = false;
-      _renderApp();
-    });
-
-    // --- Navigator events ---
-    _bindNavigatorEvents();
-
-    // Option clicks — skip if user was highlighting text
-    _container.querySelectorAll('.quiz-option:not([disabled])').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        if (window.getSelection().toString().trim().length > 0) return;
-        const letter = btn.dataset.letter;
-        const si = parseInt(btn.parentElement.dataset.si, 10);
-        const qi = parseInt(btn.parentElement.dataset.qi, 10);
-        _handleOptionClick(si, qi, letter);
-      });
-    });
-
-    // Retry quiz
-    const btnRetry = _container.querySelector('#btn-reset-quiz');
-    if (btnRetry) {
-      btnRetry.addEventListener('click', () => {
-        // Clear progress on retry
-        if (_currentDeck) {
-          _clearPracticeProgress(_currentDeck.id);
-        }
-        _answeredMap = {};
-        _selectedMap = {};
-        _shuffledQuestionsCache = null;
-        if (_shuffle && _quizData) {
-          _shuffleQuizData();
-        }
-        // Reset test timer if in test mode
-        if (_testMode) {
-          _testTimeRemaining = _testTimeLimit;
-          _testSubmitted = false;
-        }
-        _renderPlayMode();
-        _container.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
-
-    // Reveal all answers
-    const btnReveal = _container.querySelector('#btn-show-answers');
-    if (btnReveal) {
-      btnReveal.addEventListener('click', () => _revealAllAnswers());
-    }
-
-    // Test mode: submit button
-    const btnSubmit = _container.querySelector('#btn-submit-test');
-    if (btnSubmit) {
-      btnSubmit.addEventListener('click', () => {
-        if (confirm('Submit your test? You will not be able to change answers.')) {
-          _testSubmitted = true;
-          _submitTest();
-        }
-      });
-    }
-
-    // Test mode: start timer
-    if (_testMode && !_testSubmitted) {
-      _startTestTimer();
-    }
-
-    // Smart text highlighter
-    _initHighlighter();
-  }
-
-  /* ==========================================================
-     QUESTION NAVIGATOR HELPERS
-     ========================================================== */
-
-  /**
-   * Build the navigator HTML with continuous global numbering across sections.
-   * @param {Array} sections - The quiz sections
-   * @param {string} [idPrefix='nav'] - Prefix for button IDs (e.g., 'nav' for desktop, 'nav-modal' for mobile)
-   * @returns {string} HTML for the navigator
-   */
-  function _buildNavigatorHtml(sections, idPrefix = 'nav') {
-    let globalIndex = 1;
-    let html = '';
-
-    sections.forEach(function (section, si) {
-      const sectionTitle = section.title || `Section ${si + 1}`;
-      html += `
-        <div class="quiz-nav-section">
-          <h4 class="quiz-nav-section-title">${_esc(sectionTitle)}</h4>
-          <div class="quiz-nav-grid" data-section="${si}">`;
-
-      section.questions.forEach(function (q, qi) {
-        const key = `${si}-${qi}`;
-        let stateClass = 'nav-unanswered';
-        let ariaLabel = `Question ${globalIndex}, unanswered`;
-
-        if (_answeredMap[key]) {
-          if (_testMode && !_testSubmitted) {
-            // Test mode: answered but not submitted = yellow/gold
-            stateClass = 'nav-yellow';
-            ariaLabel = `Question ${globalIndex}, answered (not submitted)`;
-          } else if (_answeredMap[key] === 'correct') {
-            stateClass = 'nav-correct';
-            ariaLabel = `Question ${globalIndex}, correct`;
-          } else if (_answeredMap[key] === 'incorrect') {
-            stateClass = 'nav-incorrect';
-            ariaLabel = `Question ${globalIndex}, incorrect`;
-          } else {
-            // 'revealed' state
-            stateClass = 'nav-revealed';
-            ariaLabel = `Question ${globalIndex}, revealed`;
-          }
-        }
-
-        html += `
-          <button
-            class="quiz-nav-btn ${stateClass}"
-            id="${idPrefix}-btn-${si}-${qi}"
-            data-si="${si}"
-            data-qi="${qi}"
-            data-global="${globalIndex}"
-            aria-label="${ariaLabel}"
-            title="${ariaLabel}"
-          >${globalIndex}</button>
-        `;
-        globalIndex++;
-      });
-
-      html += `
-          </div>
-        </div>
-      `;
-    });
-
-    return html;
-  }
-
-  /**
-   * Bind navigator events (click to scroll, mobile FAB/modal toggle).
-   */
-  function _bindNavigatorEvents() {
-    if (!_container) return;
-
-    // Desktop navigator: click button to scroll to question
-    // Only target buttons in the desktop sidebar (not modal)
-    const desktopNav = _container.querySelector('#quiz-navigator');
-    if (desktopNav) {
-      desktopNav.querySelectorAll('.quiz-nav-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          const si = parseInt(btn.dataset.si, 10);
-          const qi = parseInt(btn.dataset.qi, 10);
-          const card = document.getElementById(`q-card-${si}-${qi}`);
-          if (card) {
-            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
+      case 'close': btn.closest('dialog').close(); return;
+      case 'back':
+        if (_testMode && !finished && !confirm('Thoát bài kiểm tra đang làm?')) return;
+        _stopTestTimer(); activeListeners.abort(); _destroyHighlighter();
+        _mode = 'library'; _renderApp(); return;
+      case 'flag': flags[row.key] = !flags[row.key]; break;
+      case 'pick':
+        if (finished || _answeredMap[row.key]) return;
+        _selectedMap[row.key] = btn.dataset.letter;
+        if (instantGrade && !_testMode) grade(row);
+        break;
+      case 'grade':
+        if (_answeredMap[row.key] || !_selectedMap[row.key]) return;
+        grade(row); break;
+      case 'reveal': _answeredMap[row.key] = 'revealed'; delete _selectedMap[row.key]; break;
+      case 'next': current++; break;
+      case 'prev': current--; break;
+      case 'jump': current = Number(btn.dataset.index); break;
+      case 'layout': listView = !listView; break;
+      case 'retry':
+        if (!confirm('Bắt đầu lượt mới với cùng phạm vi câu hỏi?')) return;
+        _answeredMap = {}; _selectedMap = {};
+        return _startPlaySession();
+      case 'reveal-all':
+        if (!confirm('Xem đáp án cho tất cả câu còn lại và kết thúc phiên?')) return;
+        rows.forEach(({key}) => {
+          if (!_answeredMap[key]) { _answeredMap[key] = 'revealed'; delete _selectedMap[key]; }
         });
-      });
+        return finishRound();
+      case 'finish': {
+        const pending = counts().unanswered;
+        if (pending && !confirm('Còn ' + pending + ' câu chưa làm. Kết thúc lượt này?')) return;
+        return finishRound();
+      }
+      case 'review': {
+        const group = _container.querySelector('[data-review-group]').value;
+        const queue = rows.filter(r => reviewMatches(r, group));
+        if (!queue.length) return;
+        reviewing = { rows, current, flags, answered: _answeredMap, selected: _selectedMap, test: _testMode };
+        rows = queue; flags = {}; _answeredMap = {}; _selectedMap = {}; _testMode = false;
+        current = 0; finished = false; navFilter = 'all'; saveMessage = 'Lượt ôn riêng'; break;
+      }
+      case 'restore': {
+        const original = reviewing;
+        rows = original.rows; current = original.current; flags = original.flags; _testMode = original.test;
+        _answeredMap = original.answered; _selectedMap = original.selected; reviewing = null;
+        finished = true; navFilter = 'all'; saveMessage = ''; break;
+      }
+      case 'undo': undoHighlight(); break;
+      default: return;
     }
-
-    // Desktop navigator close button
-    const navClose = _container.querySelector('#quiz-navigator-close');
-    if (navClose) {
-      navClose.addEventListener('click', () => {
-        const nav = _container.querySelector('#quiz-navigator');
-        if (nav) nav.classList.add('quiz-navigator--collapsed');
-      });
-    }
-
-    // Mobile FAB: open modal
-    const fab = _container.querySelector('#quiz-nav-fab');
-    if (fab) {
-      fab.addEventListener('click', () => {
-        const overlay = _container.querySelector('#quiz-nav-modal-overlay');
-        const modal = _container.querySelector('#quiz-nav-modal');
-        if (overlay) {
-          overlay.style.display = 'flex';
-          overlay.setAttribute('aria-hidden', 'false');
-          // Re-bind modal nav buttons (they're fresh DOM)
-          _bindModalNavigatorEvents();
-          // Focus trap: focus first button
-          setTimeout(() => {
-            const firstBtn = modal?.querySelector('.quiz-nav-btn');
-            if (firstBtn) firstBtn.focus();
-          }, 50);
-        }
-      });
-    }
-
-    // Mobile modal close
-    const modalClose = _container.querySelector('#quiz-nav-modal-close');
-    const modalOverlay = _container.querySelector('#quiz-nav-modal-overlay');
-    if (modalClose && modalOverlay) {
-      modalClose.addEventListener('click', () => {
-        modalOverlay.style.display = 'none';
-        modalOverlay.setAttribute('aria-hidden', 'true');
-      });
-    }
-    if (modalOverlay) {
-      modalOverlay.addEventListener('click', (e) => {
-        if (e.target === modalOverlay) {
-          modalOverlay.style.display = 'none';
-          modalOverlay.setAttribute('aria-hidden', 'true');
-        }
-      });
-    }
-  }
-
-  /**
-   * Bind navigator button events inside the mobile modal.
-   * Called after modal opens since DOM is fresh.
-   */
-  function _bindModalNavigatorEvents() {
-    if (!_container) return;
-    const modal = _container.querySelector('#quiz-nav-modal');
-    if (!modal) return;
-
-    modal.querySelectorAll('.quiz-nav-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const si = parseInt(btn.dataset.si, 10);
-        const qi = parseInt(btn.dataset.qi, 10);
-        const card = document.getElementById(`q-card-${si}-${qi}`);
-        if (card) {
-          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-        // Close modal on mobile after selection
-        const modalOverlay = _container.querySelector('#quiz-nav-modal-overlay');
-        if (modalOverlay) {
-          modalOverlay.style.display = 'none';
-          modalOverlay.setAttribute('aria-hidden', 'true');
-        }
-      });
-    });
-  }
-
-  /* ==========================================================
-     HANDLE OPTION CLICK
-     ========================================================== */
-
-  function _handleOptionClick(sectionIdx, questionIdx, letter) {
-    const key = `${sectionIdx}-${questionIdx}`;
-    if (_answeredMap[key]) return; // Already answered
-
-    const question = _quizData.sections[sectionIdx].questions[questionIdx];
-    const selectedOpt = question.options.find(o => o.letter === letter);
-    if (!selectedOpt) return;
-
-    // Record selection
-    _selectedMap[key] = letter;
-    _answeredMap[key] = selectedOpt.isCorrect ? 'correct' : 'incorrect';
-
-    // Increment quiz session counter for dashboard stats
-    _incrementQuizCount();
-
-    // --- Live Correct/Incorrect counters in sticky header ---
-    const correctEl = document.getElementById('hub-live-correct');
-    const wrongEl = document.getElementById('hub-live-wrong');
-    if (correctEl) correctEl.textContent = _getCorrectCount();
-    if (wrongEl) wrongEl.textContent = _getWrongCount();
-
-    // --- Update navigator button state immediately (no full re-render needed) ---
-    _updateNavigatorBtn(sectionIdx, questionIdx);
-
-    // Save practice progress after every answer
-    if (!_testMode && _currentDeck) {
-      _savePracticeProgress({
-        currentIndex: _getAnsweredCount(),
-        correctCount: _getCorrectCount(),
-        wrongCount: _getWrongCount(),
-        shuffledQuestions: _shuffledQuestionsCache || (_quizData ? _quizData.sections : null),
-        answeredMap: _answeredMap,
-        selectedMap: _selectedMap
-      });
-    }
-
-    // Re-render to reflect the change (question card visual state)
+    persistPractice();
     _renderPlayMode();
-
-    // Scroll to the answered card smoothly
-    setTimeout(() => {
-      const card = document.getElementById(`q-card-${sectionIdx}-${questionIdx}`);
-      if (card) {
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 100);
+    const target = _container.querySelector('#sq-q-' + current);
+    if (action === 'pick') target?.querySelector('[aria-pressed="true"].sq-option')?.focus({preventScroll:true});
+    else if (action === 'jump') target?.focus();
+    else target?.focus({preventScroll:true});
   }
 
-  /**
-   * Update a single navigator button's visual state based on current answer state.
-   * Called after each answer for immediate feedback without full re-render.
-   * @param {number} sectionIdx
-   * @param {number} questionIdx
-   */
-  function _updateNavigatorBtn(sectionIdx, questionIdx) {
-    const btn = document.getElementById(`nav-btn-${sectionIdx}-${questionIdx}`);
-    const modalBtn = document.getElementById(`nav-modal-btn-${sectionIdx}-${questionIdx}`);
-    const key = `${sectionIdx}-${questionIdx}`;
-
-    [btn, modalBtn].forEach(b => {
-      if (!b) return;
-
-      // Remove all state classes
-      b.classList.remove('nav-unanswered', 'nav-yellow', 'nav-correct', 'nav-incorrect', 'nav-revealed');
-
-      // Determine new state class
-      let stateClass = 'nav-unanswered';
-      let ariaLabel = `Question ${b.dataset.global}, unanswered`;
-
-      if (_answeredMap[key]) {
-        if (_testMode && !_testSubmitted) {
-          stateClass = 'nav-yellow';
-          ariaLabel = `Question ${b.dataset.global}, answered (not submitted)`;
-        } else if (_answeredMap[key] === 'correct') {
-          stateClass = 'nav-correct';
-          ariaLabel = `Question ${b.dataset.global}, correct`;
-        } else if (_answeredMap[key] === 'incorrect') {
-          stateClass = 'nav-incorrect';
-          ariaLabel = `Question ${b.dataset.global}, incorrect`;
-        } else {
-          stateClass = 'nav-revealed';
-          ariaLabel = `Question ${b.dataset.global}, revealed`;
-        }
-      }
-
-      b.classList.add(stateClass);
-      b.setAttribute('aria-label', ariaLabel);
-      b.title = ariaLabel;
-    });
-  }
-
-  /**
-   * Count total answered questions.
-   * @returns {number}
-   */
-  function _getAnsweredCount() {
-    return Object.keys(_answeredMap).length;
-  }
-
-  /**
-   * Count correct answers.
-   * @returns {number}
-   */
-  function _getCorrectCount() {
-    return Object.values(_answeredMap).filter(v => v === 'correct').length;
-  }
-
-  /**
-   * Count incorrect answers.
-   * @returns {number}
-   */
-  function _getWrongCount() {
-    return Object.values(_answeredMap).filter(v => v === 'incorrect').length;
-  }
-
-  /* ==========================================================
-     REVEAL ALL ANSWERS (auto-answer all unanswered)
-     ========================================================== */
-
-  function _revealAllAnswers() {
-    if (!_quizData) return;
-
-    for (let si = 0; si < _quizData.sections.length; si++) {
-      for (let qi = 0; qi < _quizData.sections[si].questions.length; qi++) {
-        const key = `${si}-${qi}`;
-        if (!_answeredMap[key]) {
-          const correctOpt = _quizData.sections[si].questions[qi].options.find(o => o.isCorrect);
-          _selectedMap[key] = correctOpt ? correctOpt.letter : null;
-          _answeredMap[key] = 'revealed'; // Mark as revealed, not answered
-        }
-      }
-    }
-    // Clear progress since all answers are now revealed (quiz effectively complete)
-    if (_currentDeck && !_testMode) {
-      _clearPracticeProgress(_currentDeck.id);
-    }
-    // In test mode, revealing all answers effectively submits the test
-    if (_testMode) {
-      _testSubmitted = true;
-      _stopTestTimer();
-    }
-    _renderPlayMode();
-
-    // After re-render, update all navigator buttons to reflect 'revealed' state
-    if (_quizData) {
-      _quizData.sections.forEach(function (section, si) {
-        section.questions.forEach(function (q, qi) {
-          _updateNavigatorBtn(si, qi);
-        });
-      });
-    }
-  }
 
   /* ==========================================================
      SHARE & IMPORT HANDLERS
@@ -2146,7 +1651,7 @@ D. Local Councils`;
       var newDeck = {
         id: String(Date.now()),
         title: deckTitle,
-        sections: deckData.sections || [],
+        sections: indexSections(deckData.sections || []),
         createdAt: Date.now(),
         imported: true
       };
@@ -2265,7 +1770,7 @@ D. Local Councils`;
       var newDeck = {
         id: String(Date.now()),
         title: (deckData.title || 'Imported Deck').trim(),
-        sections: deckData.sections || [],
+        sections: indexSections(deckData.sections || []),
         createdAt: Date.now(),
         imported: true
       };
@@ -2289,170 +1794,126 @@ D. Local Councils`;
      HELPER: Get correct option letter for a question
      ========================================================== */
 
-  function _getCorrectOptionLetter(question) {
-    const correct = question.options.find(o => o.isCorrect);
-    return correct ? correct.letter : '?';
+  const inks = { yellow: 'Ý chính', cyan: 'Từ khóa', pink: 'Dễ nhầm', purple: 'Tìm hiểu thêm', green: 'Ví dụ' };
+  let palette;
+  let selectedRange;
+
+  function markKey() { return 'hub_quiz_marks_' + _currentDeck.id; }
+  function plain(text) { return String(text || '').replace(/<br\s*\/?\s*>/gi, '\n'); }
+  function fieldKey(q, field) { return JSON.stringify([q.studyId, field]); }
+
+  function fieldHtml(q, field, rawText) {
+    const text = plain(rawText);
+    const entry = marks[fieldKey(q,field)];
+    if (entry?.text !== text || !Array.isArray(entry.parts)) return _esc(text);
+    let at = 0, html = '';
+    for (const part of entry.parts) {
+      if (!Object.hasOwn(inks,part.color) || part.start < at || part.end > text.length || part.end <= part.start) continue;
+      html += _esc(text.slice(at,part.start)) + `<mark class="sq-ink sq-${part.color}" data-start="${Number(part.start)}" data-end="${Number(part.end)}">${_esc(text.slice(part.start,part.end))}</mark>`;
+      at = part.end;
+    }
+    return html + _esc(text.slice(at));
   }
 
-  /* ==========================================================
-     SMART TEXT HIGHLIGHTER — Multi-Color Cyberpunk Palette
-     ========================================================== */
+  function saveMarks() {
+    try {
+      localStorage.setItem(markKey(),JSON.stringify(marks));
+      markMessage = '';
+    } catch { markMessage = 'Chưa lưu được highlight trên thiết bị'; }
+  }
 
-  const HL_COLORS = [
-    { name: 'cyan',    hex: '#00f0ff' },
-    { name: 'purple',  hex: '#b829ea' },
-    { name: 'yellow',  hex: '#fde047' },
-    { name: 'green',   hex: '#00ff66' },
-    { name: 'pink',    hex: '#ff2a6d' }
-  ];
-
-  let _tooltipEl = null;
-
-  function _initHighlighter() {
-    _destroyHighlighter();
-
-    const container = _container && _container.querySelector('.quiz-sections-container');
-    if (!container) return;
-
-    container.addEventListener('mouseup', _onHighlighterMouseUp);
-    container.addEventListener('click', _onHighlighterClick);
+  function undoHighlight() {
+    if (!undoMark) return;
+    if (undoMark.previous) marks[undoMark.key] = undoMark.previous;
+    else delete marks[undoMark.key];
+    undoMark = null;
+    saveMarks();
   }
 
   function _destroyHighlighter() {
-    _hideTooltip();
-    const container = _container && _container.querySelector('.quiz-sections-container');
-    if (container) {
-      container.removeEventListener('mouseup', _onHighlighterMouseUp);
-      container.removeEventListener('click', _onHighlighterClick);
-    }
+    palette?.remove();
+    palette = null;
+    selectedRange = null;
   }
 
-  function _onHighlighterMouseUp() {
-    setTimeout(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-        _hideTooltip();
-        return;
-      }
-
-      const container = _container && _container.querySelector('.quiz-sections-container');
-      if (!container) return;
-
-      let node = sel.anchorNode;
-      let inside = false;
-      while (node) {
-        if (node === container) { inside = true; break; }
-        node = node.parentNode;
-      }
-      if (!inside) { _hideTooltip(); return; }
-
-      const range = sel.getRangeAt(0);
-      const rect = range.getBoundingClientRect();
-      _showTooltip(rect);
-    }, 10);
-  }
-
-  function _showTooltip(rect) {
-    if (!_tooltipEl) {
-      _tooltipEl = document.createElement('div');
-      _tooltipEl.className = 'highlight-palette';
-
-      let swatchesHtml = HL_COLORS.map(c =>
-        `<button class="hl-palette-swatch" data-hl-color="${c.name}"
-                 style="--hl-color:${c.hex}" aria-label="Highlight ${c.name}"></button>`
-      ).join('');
-
-      _tooltipEl.innerHTML = swatchesHtml + `
-        <span class="hl-palette-divider"></span>
-        <button class="hl-palette-clear" aria-label="Clear highlights in selection">✕</button>
-      `;
-
-      _tooltipEl.addEventListener('mousedown', _onPaletteMouseDown);
-      document.body.appendChild(_tooltipEl);
-    }
-
-    const top = rect.top + window.scrollY - 50;
-    const left = rect.left + window.scrollX + rect.width / 2 - _tooltipEl.offsetWidth / 2;
-
-    _tooltipEl.style.top = top + 'px';
-    _tooltipEl.style.left = left + 'px';
-    _tooltipEl.classList.add('highlight-palette--visible');
-  }
-
-  function _hideTooltip() {
-    if (_tooltipEl) {
-      _tooltipEl.classList.remove('highlight-palette--visible');
-    }
-  }
-
-  function _onPaletteMouseDown(e) {
-    e.preventDefault();
-    e.stopPropagation();
-
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) return;
-
-    // Clear button — remove highlights within selection
-    const clearBtn = e.target.closest('.hl-palette-clear');
-    if (clearBtn) {
-      _clearHighlightsInSelection(sel);
-      sel.removeAllRanges();
-      _hideTooltip();
-      return;
-    }
-
-    // Color swatch — apply highlight
-    const swatch = e.target.closest('.hl-palette-swatch');
-    if (!swatch) return;
-
-    const color = swatch.dataset.hlColor;
-    if (!color) return;
-
-    const range = sel.getRangeAt(0);
-    const mark = document.createElement('mark');
-    mark.className = 'cyber-hl cyber-hl-' + color;
-
-    try {
-      range.surroundContents(mark);
-    } catch (_) {
-      const fragment = range.extractContents();
-      mark.appendChild(fragment);
-      range.insertNode(mark);
-    }
-
-    sel.removeAllRanges();
-    _hideTooltip();
-  }
-
-  function _clearHighlightsInSelection(sel) {
-    const range = sel.getRangeAt(0);
-    const container = _container && _container.querySelector('.quiz-sections-container');
-    if (!container) return;
-
-    // Walk all .cyber-hl marks intersecting the selection and unwrap them
-    const marks = container.querySelectorAll('mark.cyber-hl');
-    for (let i = marks.length - 1; i >= 0; i--) {
-      const m = marks[i];
-      if (range.intersectsNode(m)) {
-        const parent = m.parentNode;
-        while (m.firstChild) {
-          parent.insertBefore(m.firstChild, m);
-        }
-        parent.removeChild(m);
+  function applyInk(color) {
+    if (!selectedRange) return;
+    const {key,text,start,end,field} = selectedRange;
+    const previous = marks[key];
+    const parts = [];
+    for (const p of previous?.text === text ? previous.parts : []) {
+      if (p.end <= start || p.start >= end) parts.push(p);
+      else {
+        if (p.start < start) parts.push({...p,end:start});
+        if (p.end > end) parts.push({...p,start:end});
       }
     }
+    if (color) parts.push({start,end,color});
+    undoMark = {key, previous};
+    if (parts.length) marks[key] = {text,parts:parts.sort((a,b) => a.start-b.start)};
+    else delete marks[key];
+    saveMarks();
+    const card = field.closest('[data-row]');
+    current = Number(card.dataset.row);
+    window.getSelection().removeAllRanges();
+    _destroyHighlighter();
+    persistPractice();
+    _renderPlayMode();
+    _container.querySelector('#sq-q-' + current)?.focus({preventScroll:true});
   }
 
-  function _onHighlighterClick(e) {
-    const mark = e.target.closest('mark.cyber-hl');
-    if (!mark) return;
-
-    const parent = mark.parentNode;
-    while (mark.firstChild) {
-      parent.insertBefore(mark.firstChild, mark);
+  function openPalette(field,start,end,rect) {
+    const q = rows[Number(field.closest('[data-row]').dataset.row)].q;
+    selectedRange = {key:fieldKey(q,field.dataset.field), text:field.textContent,start,end,field};
+    if (!palette) {
+      palette = document.createElement('div');
+      palette.className = 'sq-palette';
+      palette.setAttribute('role','toolbar');
+      palette.setAttribute('aria-label','Tô màu đoạn đã chọn');
+      palette.innerHTML = Object.entries(inks).map(([c,name]) => `<button class="sq-${c}" data-ink="${c}" title="${name}" aria-label="${name}">●</button>`).join('') + '<button data-ink="">Xóa</button>';
+      document.body.append(palette);
+      palette.onpointerdown = e => e.preventDefault();
+      palette.onclick = e => { const b = e.target.closest('button'); if (b) applyInk(b.dataset.ink); };
     }
-    parent.removeChild(mark);
+    const size = palette.getBoundingClientRect();
+    palette.style.left = Math.max(4,Math.min(innerWidth-size.width-4,rect.left)) + 'px';
+    palette.style.top = Math.max(4,Math.min(innerHeight-size.height-4,rect.top > size.height+8 ? rect.top-size.height-6 : rect.bottom+6)) + 'px';
   }
+
+  function initMarks(room) {
+    _destroyHighlighter();
+    const options = {signal:activeListeners.signal};
+    const fieldOf = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[data-field]');
+    function inspect() {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const r = selection.getRangeAt(0);
+      const field = fieldOf(r.startContainer);
+      if (!field || !room.contains(field) || field !== fieldOf(r.endContainer)) { _destroyHighlighter(); return; }
+      const before = r.cloneRange();
+      before.selectNodeContents(field); before.setEnd(r.startContainer,r.startOffset);
+      const start = before.toString().length;
+      if (r.toString().trim()) openPalette(field,start,start+r.toString().length,r.getBoundingClientRect());
+    }
+    document.addEventListener('selectionchange',inspect,options);
+    document.addEventListener('pointerdown',e => {
+      if (!palette?.contains(e.target)) _destroyHighlighter();
+    },options);
+    room.addEventListener('click',e => {
+      const mark = e.target.closest('mark');
+      if (!mark || !fieldOf(mark) || window.getSelection()?.toString()) return;
+      e.preventDefault();
+      openPalette(fieldOf(mark),Number(mark.dataset.start),Number(mark.dataset.end),mark.getBoundingClientRect());
+    },{capture:true,...options});
+    document.addEventListener('keydown',e => {
+      if (e.target.closest?.('input,textarea,select')) return;
+      if (e.key === 'Escape' && palette) { _destroyHighlighter(); room.querySelector('.sq-card')?.focus(); }
+      if (e.key === 'Tab' && palette && !palette.contains(document.activeElement) && selectedRange) {
+        e.preventDefault(); palette.querySelector('button').focus();
+      }
+    },options);
+  }
+
 
   /* ==========================================================
      SCORE TRACKING (writes to localStorage for dashboard)
@@ -2667,17 +2128,6 @@ ${answerKey || '(empty — solve the questions yourself)'}
     const div = document.createElement('div');
     div.textContent = String(str);
     return div.innerHTML;
-  }
-
-  /**
-   * Escape HTML but preserve <br /> and <br> tags so they render
-   * as actual line breaks in innerHTML contexts.
-   */
-  function _escPreserveBr(str) {
-    if (str == null) return '';
-    let escaped = _esc(str);
-    escaped = escaped.replace(/&lt;br\s*\/?&gt;/gi, '<br />');
-    return escaped;
   }
 
   /** Escape for HTML attributes (shorter, no quotes) */

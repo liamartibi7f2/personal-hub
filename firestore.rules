@@ -231,6 +231,34 @@ service cloud.firestore {
       return !('photoDays' in d) || (d.photoDays is int && d.photoDays >= 3 && d.photoDays <= 365);
     }
 
+    function validHeartsCfg(d) {
+      return (!('maxHearts' in d) || (d.maxHearts is int && d.maxHearts >= 1 && d.maxHearts <= 15))
+          && (!('regenDays' in d) || (d.regenDays is int && d.regenDays >= 1 && d.regenDays <= 60));
+    }
+
+    function validRegenCfg(d) {
+      return !('regenCfg' in d) || (
+        d.regenCfg is map
+        && d.regenCfg.keys().hasOnly(['mode', 'days', 'everyMonths', 'monthlyAmount'])
+        && d.regenCfg.get('mode', 'streak') in ['monthly', 'streak', 'both']
+        && (!('days' in d.regenCfg) || (d.regenCfg.days is int && d.regenCfg.days >= 1 && d.regenCfg.days <= 60))
+        && (!('everyMonths' in d.regenCfg) || (d.regenCfg.everyMonths is int && d.regenCfg.everyMonths >= 1 && d.regenCfg.everyMonths <= 12))
+        && (!('monthlyAmount' in d.regenCfg) || (d.regenCfg.monthlyAmount is int && d.regenCfg.monthlyAmount >= 0 && d.regenCfg.monthlyAmount <= 15))
+      );
+    }
+
+    function validPenalties(d) {
+      return !('penalties' in d) || (
+        d.penalties is map
+        && d.penalties.keys().hasOnly(['enabled', 'effectiveFrom', 'currency', 'vlateMins', 'rules'])
+        && d.penalties.get('enabled', false) is bool
+        && (!('effectiveFrom' in d.penalties) || (d.penalties.effectiveFrom is string && (d.penalties.effectiveFrom == '' || d.penalties.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))))
+        && (!('currency' in d.penalties) || (d.penalties.currency is string && d.penalties.currency.size() <= 8))
+        && (!('vlateMins' in d.penalties) || (d.penalties.vlateMins is int && d.penalties.vlateMins >= 15 && d.penalties.vlateMins <= 240))
+        && (!('rules' in d.penalties) || (d.penalties.rules is list && d.penalties.rules.size() <= 8))
+      );
+    }
+
     // Mã mời: chỉ đọc được từng mã một (không liệt kê) → phải biết mã mới vào được phòng.
     // Chỉ CHỦ PHÒNG mới tạo / sửa hạn / thu hồi được mã của phòng mình.
     match /invites/{code} {
@@ -251,13 +279,16 @@ service cloud.firestore {
     match /rooms/{roomId} {
       allow create: if signedIn()
                     && request.resource.data.ownerUid == request.auth.uid
-                    && request.resource.data.keys().hasOnly(['name', 'code', 'ownerUid', 'maxHearts', 'regenDays', 'cutoff', 'createdAt', 'maxMembers', 'joinOpen', 'memberCount', 'photoDays', 'challenge', 'quest'])
+                    && request.resource.data.keys().hasOnly(['name', 'code', 'ownerUid', 'maxHearts', 'regenDays', 'regenCfg', 'penalties', 'cutoff', 'createdAt', 'maxMembers', 'joinOpen', 'memberCount', 'photoDays', 'challenge', 'quest'])
                     && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 40
                     && request.resource.data.get('memberCount', 1) == 1
                     && request.resource.data.get('joinOpen', true) == true
                     && (!('maxMembers' in request.resource.data)
                         || (request.resource.data.maxMembers is int && request.resource.data.maxMembers >= 2 && request.resource.data.maxMembers <= 20))
                     && validPhotoDays(request.resource.data)
+                    && validHeartsCfg(request.resource.data)
+                    && validRegenCfg(request.resource.data)
+                    && validPenalties(request.resource.data)
                     && request.resource.data.get('challenge', false) is bool
                     && validQuest(request.resource.data);
       allow read: if isRoomMember(roomId);
@@ -267,12 +298,15 @@ service cloud.firestore {
       allow update: if isRoomMember(roomId)
                     && resource.data.ownerUid == request.auth.uid
                     && request.resource.data.diff(resource.data).affectedKeys()
-                         .hasOnly(['name', 'maxHearts', 'regenDays', 'code', 'maxMembers', 'joinOpen', 'ownerUid', 'memberCount', 'deleting', 'photoDays', 'challenge', 'quest'])
+                         .hasOnly(['name', 'maxHearts', 'regenDays', 'regenCfg', 'penalties', 'code', 'maxMembers', 'joinOpen', 'ownerUid', 'memberCount', 'deleting', 'photoDays', 'challenge', 'quest'])
                     && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 40
                     && (!('maxMembers' in request.resource.data)
                         || (request.resource.data.maxMembers is int && request.resource.data.maxMembers >= 2 && request.resource.data.maxMembers <= 20))
                     && (!('joinOpen' in request.resource.data) || request.resource.data.joinOpen is bool)
                     && validPhotoDays(request.resource.data)
+                    && validHeartsCfg(request.resource.data)
+                    && validRegenCfg(request.resource.data)
+                    && validPenalties(request.resource.data)
                     && request.resource.data.get('challenge', false) is bool
                     && validQuest(request.resource.data)
                     && (!('memberCount' in request.resource.data) || request.resource.data.memberCount is int)
