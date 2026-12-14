@@ -125,7 +125,21 @@ D. Local Councils`;
       '</div>';
 
     // 2) Await data (async — may hit Firestore)
-    await _loadDecksAsync();
+    const request = ++libraryRequest;
+    let data;
+    try {
+      data = await HubDB.loadQuizData();
+      if (!Array.isArray(data.decks)) throw new Error('Invalid quiz library');
+    } catch {
+      if (_container !== container || request !== libraryRequest) return;
+      container.innerHTML = '<div class="quiz-app"><p>Chưa đọc được thư viện Quiz. Kiểm tra kết nối và tài khoản rồi thử lại.</p><button class="btn btn-primary">Tải lại thư viện</button></div>';
+      container.querySelector('button').onclick = () => render(container);
+      return;
+    }
+    if (_container !== container || request !== libraryRequest) return;
+    _decks = data.decks;
+    libraryOwner = data.owner || null;
+    localLibrary = !!data.localOnly;
     if (_container !== container) return;
 
     _mode = 'library';
@@ -179,26 +193,16 @@ D. Local Councils`;
    * localStorage fallback otherwise). Populates the in-memory
    * `_decks` array used by all CRUD operations in this session.
    */
-  async function _loadDecksAsync() {
-    try {
-      var data = await HubDB.loadQuizData();
-      if (data && Array.isArray(data.decks)) {
-        _decks = data.decks;
-      } else {
-        _decks = [];
-      }
-    } catch (_) {
-      _decks = [];
-    }
-  }
+  let libraryOwner = null;
+  let libraryRequest = 0;
+  let localLibrary = false;
 
-  /**
-   * Save the current in-memory decks array to HubDB.
-   * Fire-and-forget — callers don't need to await.
-   */
-  function _saveDecks() {
-    if (_pageUnloading) return; // Prevent ghost saves during page reload
-    HubDB.saveQuizData({ decks: _decks }).catch(function () {});
+  function _saveDecks(change) {
+    HubDB.saveQuizData({decks:_decks},change,libraryOwner).then(status => {
+      if (_container && status === 'pending') _showToast('Đã lưu trên thiết bị. Đang chờ đồng bộ.');
+    }).catch(() => {
+      if (_container) _showToast('Chưa lưu được bộ đề. Kiểm tra dung lượng thiết bị và tài khoản.');
+    });
   }
 
   /**
@@ -215,7 +219,7 @@ D. Local Councils`;
       createdAt: Date.now()
     };
     _decks.unshift(deck); // Newest first
-    _saveDecks();
+    _saveDecks({id:deck.id,deck});
     return deck;
   }
 
@@ -227,7 +231,7 @@ D. Local Councils`;
     _clearPracticeProgress(id);
     try { localStorage.removeItem('hub_quiz_marks_' + id); } catch {}
     _decks = _decks.filter(function (d) { return d.id !== id; });
-    _saveDecks();
+    _saveDecks({id,deck:null});
   }
 
   /**
@@ -308,6 +312,7 @@ D. Local Councils`;
           <span class="quiz-badge">${hasDecks ? decks.length + ' deck' + (decks.length !== 1 ? 's' : '') : 'Empty'}</span>
         </div>
 
+        ${localLibrary ? '<p class="deck-card-meta">Đang xem thư viện lưu trên thiết bị.</p>' : ''}
         <!-- Create & AI buttons (always visible) -->
         <div class="quiz-library-actions">
           <button class="btn btn-primary deck-create-btn" id="btn-create-deck">
@@ -1186,7 +1191,9 @@ D. Local Councils`;
     }));
   }
 
+  let highlightMode = false;
   function setupRoom() {
+    highlightMode = false;
     rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
       q, key: si + '-' + qi, section: s.title || 'Phần ' + (si + 1)
     })));
@@ -1330,10 +1337,11 @@ D. Local Councils`;
         const picked = selected === o.letter;
         const field = 'option-' + o.studyId;
         const outcome = graded && o.isCorrect ? 'correct' : graded && picked ? 'incorrect' : '';
-        return `<button class="sq-option ${outcome}" data-do="pick" data-letter="${_escAttr(o.letter)}"
+        const tag = highlightMode ? "div" : "button";
+        return `<${tag} class="sq-option ${outcome}" ${highlightMode ? '' : 'data-do="pick"'} data-letter="${_escAttr(o.letter)}"
           aria-pressed="${picked}" aria-disabled="${graded}"><b>${_esc(o.letter)}</b>
           <span data-field="${_escAttr(field)}">${fieldHtml(q, field, o.text)}</span>
-          <small>${outcome === 'correct' ? '✓ Đúng' : outcome === 'incorrect' ? '✕ Sai' : picked ? '●' : ''}</small></button>`;
+          <small>${outcome === 'correct' ? '✓ Đúng' : outcome === 'incorrect' ? '✕ Sai' : picked ? '●' : ''}</small></${tag}>`;
       }).join('')}</div>
       ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · Đáp án ${_esc(solution)}
         ${q.explanation ? `<p data-field="why">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
@@ -1418,6 +1426,7 @@ D. Local Councils`;
       <span role="status">${_esc(markMessage || saveMessage)}</span></div></section>
       ${finished ? resultsHtml(t) : ''}
       <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? 'Xem từng câu' : 'Xem danh sách'}</button>
+      <button data-do="ink-mode" aria-pressed="${highlightMode}">${highlightMode ? 'Tô chữ đang bật · Tắt' : 'Tô chữ'}</button>
       <button data-do="notebook">Sổ tay phiên học</button>
       <button class="sq-map-open" data-do="map">Bản đồ câu hỏi</button>
       ${undoMark ? '<button data-do="undo">Hoàn tác tô màu</button>' : ''}</div>
@@ -1467,6 +1476,7 @@ D. Local Councils`;
     if (action === 'pick' && event.detail && window.getSelection()?.toString().trim()) return;
     const dialog = _container.querySelector('dialog');
     switch (action) {
+      case 'ink-mode': highlightMode = !highlightMode; break;
       case 'map': dialog.showModal(); return;
       case 'notebook': {
         const notebook = _container.querySelector('.sq-notebook');
@@ -1656,7 +1666,7 @@ D. Local Councils`;
         imported: true
       };
       _decks.unshift(newDeck);
-      _saveDecks();
+      _saveDecks({id:newDeck.id,deck:newDeck});
 
       statusEl.textContent = '✓ Deck imported successfully!';
       statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--success';
@@ -1775,7 +1785,7 @@ D. Local Councils`;
         imported: true
       };
       _decks.unshift(newDeck);
-      _saveDecks();
+      _saveDecks({id:newDeck.id,deck:newDeck});
 
       history.replaceState(null, '', window.location.pathname);
 
@@ -1884,10 +1894,25 @@ D. Local Councils`;
     _destroyHighlighter();
     const options = {signal:activeListeners.signal};
     const fieldOf = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[data-field]');
+    let gesture = null;
+    room.addEventListener('pointerdown', e => {
+      gesture = {button:e.target.closest('[data-do="pick"]'),x:e.clientX,y:e.clientY,
+        started:e.timeStamp,touch:e.pointerType !== 'mouse',suppress:false};
+    },options);
+    room.addEventListener('pointermove', e => {
+      if (gesture && Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9) gesture.suppress=true;
+    },options);
+    room.addEventListener('pointercancel', () => { if (gesture) gesture.suppress=true; },options);
+    room.addEventListener('click', e => {
+      if (e.detail && gesture?.button && gesture.button.contains(e.target) &&
+          (gesture.suppress || (gesture.touch && e.timeStamp-gesture.started>=450))) e.preventDefault();
+      gesture=null;
+    },{capture:true,...options});
     function inspect() {
       const selection = window.getSelection();
       if (!selection?.rangeCount || selection.isCollapsed) return;
       const r = selection.getRangeAt(0);
+      if (gesture?.button?.contains(r.startContainer)) gesture.suppress=true;
       const field = fieldOf(r.startContainer);
       if (!field || !room.contains(field) || field !== fieldOf(r.endContainer)) { _destroyHighlighter(); return; }
       const before = r.cloneRange();

@@ -1078,127 +1078,113 @@ const HubDB = (function () {
   // ── Quiz ──
 
   const QUIZ_KEY = 'quiz_decks';
+  const quizSyncs = new Map();
 
-  /**
-   * Save quiz workspace data.
-   * Strictly prioritizes Firestore when logged in and online.
-   * Only falls back to localStorage when the user is genuinely
-   * not logged in or the browser reports offline.
-   * @param {Object} data - The full quiz data object ({ decks: [...] })
-   */
-  async function saveQuizData(data) {
-    await _ensureReady();
+  function quizCacheKey(uid) { return 'hub_quiz_cache_' + uid; }
 
-    // Logged in + online → Firestore only. No silent fallback.
-    if (_isOnline()) {
-      try {
-        await Promise.race([
-          _userRef()
-            .set({ quizData: data }, { merge: true })
-            .catch(function (err) {
-              console.error('[HubDB] Firebase Write Failed:', err);
-              throw err;
-            }),
-          _timeout(2500)
-        ]);
-        return;
-      } catch (err) {
-        console.error('[HubDB] Firestore set() failed:', err.message || err);
-        return;
-      }
-    }
-
-    // Not logged in OR browser says offline → localStorage fallback
-    try {
-      localStorage.setItem(QUIZ_KEY, JSON.stringify(data.decks));
-    } catch (quotaErr) {
-      console.error('[HubDB] localStorage quota exceeded');
-    }
+  function readQuizCache(uid) {
+    const raw = localStorage.getItem(quizCacheKey(uid));
+    if (!raw) return null;
+    const cache = JSON.parse(raw);
+    if (!Array.isArray(cache.decks) || !Array.isArray(cache.pending)) throw new Error('Invalid quiz cache');
+    return cache;
   }
 
-  /**
-   * Load quiz workspace data.
-   * If logged in and online → Firestore (fallback to localStorage if empty).
-   * Otherwise → localStorage.
-   * If cloud data is empty (no workspace yet), initializes a default structure
-   * and persists it back to the cloud so subsequent logins
-   * from other browsers don't overwrite with nothing.
-   * @returns {Object|null} The parsed quiz data, or default structure
-   */
+  function mergeQuizChanges(decks, changes) {
+    const changed = new Set(changes.map(c => c.id));
+    return changes.filter(c => c.deck).map(c => c.deck).concat(decks.filter(d => !changed.has(d.id)));
+  }
+
+  async function syncQuiz(uid) {
+    if (quizSyncs.has(uid)) return quizSyncs.get(uid);
+    if (!_isOnline() || _user.uid !== uid) return;
+    const ref = _userRef();
+    const task = (async () => {
+      for (;;) {
+        const pending = readQuizCache(uid)?.pending;
+        if (!pending?.length || !_isOnline() || _user.uid !== uid) return;
+        const committed = await _db.runTransaction(async tx => {
+          const doc = await tx.get(ref);
+          const base = doc.data()?.quizData?.decks ?? [];
+          if (!Array.isArray(base)) throw new Error('Invalid cloud quiz library');
+          const decks = mergeQuizChanges(base,pending);
+          tx.set(ref,{quizData:{decks}},{merge:true});
+          return decks;
+        });
+        const latest = readQuizCache(uid);
+        const acknowledged = new Set(pending.map(c => c.token));
+        const remaining = latest.pending.filter(c => !acknowledged.has(c.token));
+        localStorage.setItem(quizCacheKey(uid),JSON.stringify({decks:mergeQuizChanges(committed,remaining),pending:remaining}));
+      }
+    })();
+    quizSyncs.set(uid,task);
+    try { await task; } finally { quizSyncs.delete(uid); }
+  }
+
+  window.addEventListener('online', () => {
+    if (_user) syncQuiz(_user.uid).catch(err => console.warn('[Quiz] Pending sync',err));
+  });
+
+  async function saveQuizData(data, change, owner) {
+    if ((_user?.uid || null) !== owner) throw new Error('Tài khoản đã thay đổi. Hãy mở lại Quiz.');
+    if (!owner) {
+      localStorage.setItem(QUIZ_KEY,JSON.stringify(data.decks));
+      return;
+    }
+    const cache = readQuizCache(owner) || {decks:[],pending:[]};
+    const entry = {...change,token:crypto.randomUUID()};
+    cache.pending = [entry,...cache.pending.filter(c => c.id !== change.id)];
+    cache.decks = mergeQuizChanges(cache.decks,[entry]);
+    localStorage.setItem(quizCacheKey(owner),JSON.stringify(cache));
+    if (!_isOnline()) return 'pending';
+    try { await Promise.race([syncQuiz(owner),_timeout(2500)]); }
+    catch { return 'pending'; }
+  }
+
   async function loadQuizData() {
-    // Fast-path: if browser says offline, skip auth wait + Firestore entirely
-    if (navigator.onLine === false) {
-      try {
-        const raw = localStorage.getItem(QUIZ_KEY);
-        if (raw) return { decks: JSON.parse(raw) };
-      } catch (_) {}
-      return { decks: [] };
-    }
     await _ensureReady();
-    if (_isOnline()) {
+    const uid = _user?.uid || null;
+    const legacy = localStorage.getItem(QUIZ_KEY);
+    const guest = legacy ? JSON.parse(legacy) : [];
+    if (!Array.isArray(guest)) throw new Error('Invalid local quiz library');
+    if (!uid) {
+      if (!guest.length && Object.keys(localStorage).some(key => key.startsWith('hub_quiz_cache_'))) {
+        throw new Error('Đăng nhập để mở thư viện đã lưu của tài khoản.');
+      }
+      return {decks:guest,owner:null,localOnly:true};
+    }
+    let cache = readQuizCache(uid);
+    let remote;
+    const ref = _userRef();
+    if (ref) {
       try {
-        const doc = await Promise.race([
-          _userRef().get(),
-          _timeout(2500)
-        ]);
-        if (doc.exists) {
-          const cloudData = doc.data().quizData;
-          if (cloudData && cloudData.decks && cloudData.decks.length > 0) {
-            try {
-              const localRaw = localStorage.getItem(QUIZ_KEY);
-              if (localRaw) {
-                _mergeLocalQuizIntoCloud(cloudData, { decks: JSON.parse(localRaw) });
-                _userRef().set({ quizData: cloudData }, { merge: true }).catch(function () {});
-              }
-            } catch (_) {}
-            try { localStorage.removeItem(QUIZ_KEY); } catch (_) {}
-            return cloudData;
-          }
-        }
-
-        let defaultQuizData = {
-          decks: []
-        };
-
-        try {
-          const localRaw = localStorage.getItem(QUIZ_KEY);
-          if (localRaw) {
-            const localData = { decks: JSON.parse(localRaw) };
-            if (localData.decks && localData.decks.length > 0) {
-              defaultQuizData = localData;
-            }
-          }
-        } catch (_) {}
-
-        try {
-          await Promise.race([
-            _userRef().set({ quizData: defaultQuizData }, { merge: true }),
-            _timeout(2500)
-          ]);
-        } catch (_) {}
-        try { localStorage.removeItem(QUIZ_KEY); } catch (_) {}
-        return defaultQuizData;
+        await Promise.race([syncQuiz(uid),_timeout(2500)]);
+        const doc = await Promise.race([ref.get({source:'server'}),_timeout(2500)]);
+        remote = doc.data()?.quizData?.decks ?? [];
+        if (!Array.isArray(remote)) throw new Error('Invalid cloud quiz library');
       } catch (err) {
-        console.warn('[HubDB] Firestore load failed, trying localStorage:', err.message);
+        remote = undefined;
+        console.warn('[Quiz] Using saved library',err);
       }
     }
-
-    try {
-      const raw = localStorage.getItem(QUIZ_KEY);
-      if (raw) return { decks: JSON.parse(raw) };
-    } catch (_) {}
-    return { decks: [] };
-  }
-
-  function _mergeLocalQuizIntoCloud(cloud, local) {
-    if (!local || !local.decks || !cloud || !cloud.decks) return;
-    local.decks.forEach(function (localDeck) {
-      const match = cloud.decks.find(function (d) { return d.id === localDeck.id; });
-      if (!match) {
-        cloud.decks.push(localDeck);
+    if (_user?.uid !== uid) throw new Error('Tài khoản đã thay đổi.');
+    cache = readQuizCache(uid) || cache;
+    if (!remote && !cache && !guest.length) throw new Error('Chưa tải được thư viện.');
+    const pending = cache?.pending || [];
+    const decks = mergeQuizChanges(remote || cache?.decks || [],pending);
+    // Stage older guest decks in the account cache before retiring the legacy key.
+    for (const deck of guest) {
+      if (!decks.some(d => d.id === deck.id) && !pending.some(c => c.id === deck.id)) {
+        decks.push(deck);
+        pending.push({id:deck.id,deck,token:crypto.randomUUID()});
       }
-    });
+    }
+    localStorage.setItem(quizCacheKey(uid),JSON.stringify({decks,pending}));
+    if (legacy && localStorage.getItem(QUIZ_KEY) === legacy) localStorage.removeItem(QUIZ_KEY);
+    if (pending.length && _isOnline()) syncQuiz(uid).catch(err => console.warn('[Quiz] Pending sync',err));
+    return {decks,owner:uid,localOnly:!remote || pending.length>0};
   }
+
 
   // ── Expose public API ──
 
