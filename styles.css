@@ -27602,3 +27602,5 @@ body.theme-optimized .sq-hp progress { border-radius: 0; }
 .sq-map, .sq-nav-sheet[open], .sq-nav-content { flex-direction:column }
 .sq-nav-sheet[open], .sq-nav-content { display:flex; min-height:0 }
 @media(min-width:781px){.sq-map {display:flex}}
+.sq-nav-heading {min-width:0;overflow-wrap:anywhere}
+.sq-nav-count {display:block;margin-top:.15rem;color:var(--sq-muted);font-size:.82rem;font-weight:400;font-variant-numeric:tabular-nums}

@@ -1408,12 +1408,14 @@ D. Local Councils`;
     const groups = new Map();
     rows.forEach((row, index) => {
       if (!groups.has(row.sectionIndex)) {
-        groups.set(row.sectionIndex, { id: row.sectionIndex, title: row.section, first: index, last: index, buttons: [] });
+        groups.set(row.sectionIndex, { id: row.sectionIndex, title: row.section, first: index, last: index, done: 0, total: 0, buttons: [] });
       }
       const group = groups.get(row.sectionIndex);
       group.last = index;
-      if (navFilter !== 'all' && !reviewMatches(row, navFilter)) return;
       const status = statusOf(row.key);
+      group.total++;
+      if (status === 'correct' || status === 'incorrect' || status === 'selected') group.done++;
+      if (navFilter !== 'all' && !reviewMatches(row, navFilter)) return;
       const label = row.section + ', câu ' + (index + 1) + ', ' + statusLabels[status]
         + (flags[row.key] ? ', đã đánh dấu' : '');
       group.buttons.push(`<button data-do="jump" data-index="${index}" aria-current="${index === current}" aria-label="${_escAttr(label)}">
@@ -1423,7 +1425,7 @@ D. Local Councils`;
       const range = group.first === group.last ? group.first + 1 : (group.first + 1) + '–' + (group.last + 1);
       const open = expandedSections.has(group.id);
       return `<section class="sq-nav-section"><h3><button type="button" data-do="toggle-section" data-section="${group.id}" aria-expanded="${open}">
-        <span>${_esc(group.title)}</span><small>Câu ${range}</small></button></h3>
+        <span class="sq-nav-heading">${_esc(group.title)}<span class="sq-nav-count">Đã làm ${group.done}/${group.total} câu</span></span><small>Câu ${range}</small></button></h3>
         <div class="sq-grid" ${open ? '' : 'hidden'}>${group.buttons.join('')}</div></section>`;
     }).join('');
     return `<div class="sq-nav-content"><p class="sq-nav-location">Đang xem <strong>${_esc(rows[current].section)}</strong> · Câu ${current + 1}</p>
