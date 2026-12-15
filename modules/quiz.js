@@ -6,6 +6,7 @@
      1. LIBRARY — browse saved decks, create new, play, delete
      2. EDITOR  — paste raw text + title, parse & save as deck
      3. PLAY    — interactive multiple-choice quiz
+     4. VAULT   — history of SUBMITTED attempts (score, right/wrong, date/time)
 
    Decks are persisted in localStorage under key "quiz_decks".
    The parser (parseQuizText) is exported as a public function.
@@ -25,6 +26,9 @@ const quizModule = (function () {
 
   // --- Constants ---
   const SCORE_KEY   = 'hub_quiz_scores'; // Total quiz sessions (dashboard stat)
+  const HISTORY_KEY = 'hub_quiz_history'; // Attempt vault (submitted attempts only), device-local
+  const HISTORY_MAX = 300;                // Max attempts kept
+  const HISTORY_DETAIL_MAX = 150;         // Max per-question detail rows kept per attempt
 
   // --- Private state ---
   let _container    = null;
@@ -48,6 +52,9 @@ const quizModule = (function () {
   // --- Shuffle state ---
   let _shuffle          = false;
   let _shuffleAnswers   = false;
+
+  // --- Attempt vault view state ---
+  let _histState        = { query: '', mode: 'all', sort: 'newest', deckId: 'all', back: 'library' };
 
   // ── Ghost save guard ──
   // The moment the browser starts unloading (page reload / tab close),
@@ -96,6 +103,109 @@ const quizModule = (function () {
     try {
       localStorage.removeItem(_getProgressKey(deckId));
     } catch (_) { /* ignore */ }
+  }
+
+  /* ==========================================================
+     ATTEMPT VAULT STORAGE (localStorage, device-local)
+     Only SUBMITTED attempts are ever written here. An attempt that
+     is restarted, abandoned or left mid-way leaves no record.
+     ========================================================== */
+
+  function _sanitizeAttempt(a) {
+    if (!a || typeof a !== 'object' || !a.id) return null;
+    const n = v => (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) < 8.64e15) ? Number(v) : 0;
+    return {
+      id: String(a.id),
+      deckId: String(a.deckId || ''),
+      deckTitle: String(a.deckTitle || ''),
+      mode: a.mode === 'test' ? 'test' : 'practice',
+      startedAt: n(a.startedAt),
+      submittedAt: n(a.submittedAt),
+      durationSec: n(a.durationSec),
+      timeLimitSec: n(a.timeLimitSec),
+      autoSubmitted: !!a.autoSubmitted,
+      total: n(a.total),
+      correct: n(a.correct),
+      incorrect: n(a.incorrect),
+      revealed: n(a.revealed),
+      unanswered: n(a.unanswered),
+      score: Math.min(10, n(a.score)),
+      wrong: Array.isArray(a.wrong) ? a.wrong.filter(w => w && typeof w === 'object') : [],
+      detailCut: n(a.detailCut)
+    };
+  }
+
+  function _loadHistory() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(HISTORY_KEY);
+      if (!raw) return [];
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) throw new Error('not an array');
+      return list.map(_sanitizeAttempt).filter(Boolean);
+    } catch (_) {
+      // Keep a copy of unreadable data so the next save cannot silently destroy it.
+      try { if (raw) localStorage.setItem(HISTORY_KEY + '_corrupt', raw); } catch (__) { /* ignore */ }
+      return [];
+    }
+  }
+
+  /**
+   * Persist the attempt list. If the device quota is hit, per-question detail of
+   * the oldest attempts is dropped first, then the oldest attempts themselves.
+   * @returns {'ok'|'trimmed'|'failed'}
+   */
+  function _saveHistory(list) {
+    let items = list.slice(-HISTORY_MAX);
+    let trimmed = items.length !== list.length;
+    for (;;) {
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+        return trimmed ? 'trimmed' : 'ok';
+      } catch (_) {
+        trimmed = true;
+        const heavy = items.findIndex(a => a.wrong.length);
+        if (heavy >= 0) {
+          const a = items[heavy];
+          items[heavy] = { ...a, wrong: [], detailCut: a.incorrect + a.revealed + a.unanswered };
+        } else if (items.length > 1) {
+          items = items.slice(1);
+        } else {
+          return 'failed';
+        }
+      }
+    }
+  }
+
+  function _addAttempt(record) {
+    const list = _loadHistory();
+    list.push(record);
+    return _saveHistory(list);
+  }
+
+  function _removeAttempts(ids) {
+    const drop = new Set(ids);
+    return _saveHistory(_loadHistory().filter(a => !drop.has(a.id)));
+  }
+
+  function _fmtScore(n) {
+    return (Math.round(n * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+  }
+
+  function _fmtDateTime(ts, withSeconds) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    const p = v => String(v).padStart(2, '0');
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' · ' +
+      p(d.getHours()) + ':' + p(d.getMinutes()) + (withSeconds ? ':' + p(d.getSeconds()) : '');
+  }
+
+  function _fmtDuration(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), r = sec % 60;
+    if (h) return h + 'h ' + String(m).padStart(2, '0') + 'm';
+    if (m) return m + 'm ' + String(r).padStart(2, '0') + 's';
+    return r + 's';
   }
 
   // --- Default sample text (shown in the editor textarea) ---
@@ -215,6 +325,9 @@ D. Local Councils`;
       case 'mode-select':
         _renderModeSelect();
         break;
+      case 'history':
+        _renderHistoryMode();
+        break;
       default:
         _renderLibraryMode();
     }
@@ -289,6 +402,7 @@ D. Local Councils`;
 
     var decks = _decks || [];
     var hasDecks = decks.length > 0;
+    var historyCount = _loadHistory().length;
 
     let gridHtml = '';
 
@@ -360,6 +474,10 @@ D. Local Councils`;
           </button>
           <button class="btn btn-secondary deck-ai-btn" id="btn-ai-generate">
             <span class="ai-btn-icon">✨</span> ${qt("AI Generate", "Tạo bằng AI")}
+          </button>
+          <button class="btn btn-secondary deck-history-btn" id="btn-open-history">
+            <span aria-hidden="true">🗂️</span> ${qt("Attempt vault", "Kho đề đã thi")}
+            <span class="qh-count-pill" aria-label="${historyCount} ${qt("attempts", "lượt")}">${historyCount}</span>
           </button>
         </div>
 
@@ -485,6 +603,7 @@ D. Local Councils`;
     const btnCreateFirst = _container.querySelector('#btn-create-first');
     if (btnCreate)  btnCreate.addEventListener('click', () => { _mode = 'editor'; _renderApp(); });
     if (btnCreateFirst) btnCreateFirst.addEventListener('click', () => { _mode = 'editor'; _renderApp(); });
+    _container.querySelector('#btn-open-history')?.addEventListener('click', () => _openHistory('library', 'all'));
 
     // Play, Share, and Delete buttons on deck cards (delegated)
     _container.querySelector('.deck-grid')?.addEventListener('click', function (e) {
@@ -856,6 +975,7 @@ D. Local Councils`;
     // Check for saved practice progress
     const progressData = _loadPracticeProgress(_currentDeck.id);
     const hasProgress = !!progressData;
+    const deckHistoryCount = _loadHistory().filter(a => a.deckId === _currentDeck.id).length;
 
     _container.innerHTML = `
       <div class="tab-content quiz-app">
@@ -863,6 +983,10 @@ D. Local Councils`;
           <button class="btn btn-ghost" id="btn-back-from-select" style="padding:6px 14px;">${qt("← Back", "← Quay lại")}</button>
           <h2 class="section-header" style="margin-bottom:0;">${_esc(deckTitle)}</h2>
           <span class="quiz-badge">${totalQuestions} ${qt("questions", "câu")}</span>
+        </div>
+
+        <div class="qh-deck-link">
+          <button class="btn btn-ghost" id="btn-deck-history"><span aria-hidden="true">🗂️</span> ${qt("Attempt history for this deck", "Lịch sử luyện thi của đề này")} (${deckHistoryCount})</button>
         </div>
 
         <div class="mode-select-container">
@@ -971,6 +1095,7 @@ D. Local Councils`;
     // Back button
     const btnBack = _container.querySelector('#btn-back-from-select');
     if (btnBack) btnBack.addEventListener('click', () => { _mode = 'library'; _currentDeck = null; _renderApp(); });
+    _container.querySelector('#btn-deck-history')?.addEventListener('click', () => _openHistory('mode-select', _currentDeck.id));
 
     // Validation helper for custom range
     function _validateAndGetRange() {
@@ -1040,7 +1165,9 @@ D. Local Councils`;
 
     if (btnRestartPractice) {
       btnRestartPractice.addEventListener('click', () => {
-        if (!confirm(qt("Replace your saved practice session?", "Thay thế phiên luyện tập đã lưu?"))) return;
+        if (!confirm(progressData.finished
+          ? qt("Replace your saved practice session?", "Thay thế phiên luyện tập đã lưu?")
+          : qt("Start over? Your unfinished session will be discarded and will NOT be saved to the attempt vault because it was not submitted.", "Làm lại từ đầu? Phiên đang làm dở sẽ bị hủy và KHÔNG được lưu vào Kho đề vì chưa nộp bài."))) return;
         const shuffleQs = _container.querySelector('#hub-toggle-shuffle-qs');
         const shuffleAns = _container.querySelector('#hub-toggle-shuffle-ans');
         _shuffle = shuffleQs ? shuffleQs.checked : false;
@@ -1217,6 +1344,10 @@ D. Local Councils`;
   let saveMessage = '';
   let markMessage = '';
   let deadline = 0;
+  let attemptStartedAt = 0;   // first start of the current attempt (ms epoch)
+  let sessionStart = 0;       // start of the current active stretch (ms epoch)
+  let carriedMs = 0;          // active time carried over from earlier stretches (resumed practice)
+  let attemptSaveState = '';  // '' | 'ok' | 'trimmed' | 'failed' — result of the vault write for this attempt
   let activeListeners;
 
   function indexSections(sections, prefix = 'q') {
@@ -1242,8 +1373,16 @@ D. Local Councils`;
     reviewing = null;
     navFilter = 'all';
     finished = false;
-    listView = _container.querySelector('#sq-layout-choice')?.value === 'list';
-    instantGrade = !!_container.querySelector('#sq-instant')?.checked;
+    // Take layout/instant-check from the mode-select form when it is on screen;
+    // when restarting from inside a session keep what the person already chose.
+    const layoutChoice = _container.querySelector('#sq-layout-choice');
+    if (layoutChoice) listView = layoutChoice.value === 'list';
+    const instantChoice = _container.querySelector('#sq-instant');
+    if (instantChoice) instantGrade = instantChoice.checked;
+    attemptStartedAt = Date.now();
+    sessionStart = attemptStartedAt;
+    carriedMs = 0;
+    attemptSaveState = '';
     undoMark = null;
     markMessage = '';
     saveMessage = '';
@@ -1259,7 +1398,8 @@ D. Local Councils`;
       localStorage.setItem(_getProgressKey(_currentDeck.id), JSON.stringify({
         shuffledQuestions: _quizData.sections, answeredMap: _answeredMap, selectedMap: _selectedMap,
         shuffleEnabled: _shuffle, shuffleAnswersEnabled: _shuffleAnswers,
-        currentIndex: current, flags, finished, listView, instantGrade, savedAt: Date.now(), version: 2
+        currentIndex: current, flags, finished, listView, instantGrade, savedAt: Date.now(), version: 2,
+        startedAt: attemptStartedAt, elapsedMs: carriedMs + (Date.now() - sessionStart)
       }));
       saveMessage = () => qt("Saved on this device", "Đã lưu trên thiết bị");
     } catch { saveMessage = () => qt("Could not save this session on this device", "Chưa lưu được phiên trên thiết bị"); }
@@ -1305,6 +1445,8 @@ D. Local Councils`;
       _quizData = {sections};
     }
     setupRoom();
+    attemptStartedAt = Number(data.startedAt) || Number(data.savedAt) || Date.now();
+    carriedMs = Math.max(0, Number(data.elapsedMs) || 0);
     _answeredMap = data.answeredMap || {};
     _selectedMap = data.selectedMap || {};
     current = Math.max(0, Math.min(rows.length - 1, Number(data.currentIndex) || 0));
@@ -1327,7 +1469,7 @@ D. Local Councils`;
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     const clock = _container.querySelector('[data-clock]');
     if (clock) clock.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    if (!left) finishRound();
+    if (!left) finishRound(true);
   }
 
   const statusLabels = { get correct() { return qt("✓ Correct", "✓ Đúng"); }, get incorrect() { return qt("✕ Incorrect", "✕ Sai"); }, get revealed() { return qt("◉ Answer revealed", "◉ Đã xem đáp án"); },
@@ -1350,17 +1492,69 @@ D. Local Councils`;
     _answeredMap[row.key] = answer.isCorrect ? 'correct' : 'incorrect';
   }
 
-  function finishRound() {
+  /**
+   * Build the vault record for the attempt being submitted right now.
+   * Score is on a 10-point scale: correct / total questions in the attempt * 10.
+   * Revealed, unanswered and incorrect questions all count as not correct.
+   */
+  function _buildAttemptRecord(auto) {
+    const t = counts();
+    const total = rows.length;
+    const now = Date.now();
+    const limitSec = _testMode ? _testTimeLimit : 0;
+    let elapsed = carriedMs + (now - sessionStart);
+    if (limitSec) elapsed = Math.min(elapsed, limitSec * 1000);
+    const notCorrect = [];
+    rows.forEach((row, i) => {
+      const st = statusOf(row.key);
+      if (st === 'correct') return;
+      const picked = row.q.options.find(o => o.letter === _selectedMap[row.key]);
+      notCorrect.push({
+        n: i + 1,
+        sec: String(row.section || '').slice(0, 120),
+        st: st === 'incorrect' || st === 'revealed' ? st : 'unanswered',
+        q: plain(row.q.text).slice(0, 500),
+        pick: picked ? (picked.letter + '. ' + plain(picked.text)).slice(0, 240) : '',
+        ans: row.q.options.filter(o => o.isCorrect).map(o => o.letter + '. ' + plain(o.text)).join(' | ').slice(0, 360)
+      });
+    });
+    return {
+      id: 'h' + now.toString(36) + Math.random().toString(36).slice(2, 7),
+      deckId: _currentDeck.id,
+      deckTitle: _currentDeck.title,
+      mode: _testMode ? 'test' : 'practice',
+      startedAt: attemptStartedAt,
+      submittedAt: now,
+      durationSec: Math.round(elapsed / 1000),
+      timeLimitSec: limitSec,
+      autoSubmitted: !!auto && _testMode,
+      total,
+      correct: t.correct,
+      incorrect: t.incorrect,
+      revealed: t.revealed,
+      unanswered: t.unanswered + t.selected,
+      score: total ? Math.round(t.correct / total * 1000) / 100 : 0,
+      wrong: notCorrect.slice(0, HISTORY_DETAIL_MAX),
+      detailCut: Math.max(0, notCorrect.length - HISTORY_DETAIL_MAX)
+    };
+  }
+
+  // `auto` is true when the timer ran out. Review attempts (a re-run of a subset) are never recorded.
+  function finishRound(auto) {
     if (finished) return;
     if (_testMode) rows.forEach(grade);
     else rows.forEach(({key}) => { if (!_answeredMap[key]) delete _selectedMap[key]; });
-    if (!reviewing) _incrementQuizCount();
+    if (!reviewing) {
+      _incrementQuizCount();
+      attemptSaveState = _addAttempt(_buildAttemptRecord(auto));
+    }
     finished = true;
     _stopTestTimer();
     navFilter = 'all';
     persistPractice();
     _renderPlayMode();
     _container.querySelector('.sq-results')?.focus();
+    if (attemptSaveState === 'failed') _showToast(qt("Could not save this attempt to the vault.", "Chưa lưu được lượt này vào Kho đề."));
   }
 
   function renderQuestion(row, i) {
@@ -1410,9 +1604,28 @@ D. Local Councils`;
     return `<section class="sq-results" tabindex="-1"><h2>${reviewing ? qt("Review results", "Kết quả lượt ôn") : qt("First attempt results", "Kết quả lượt đầu")}</h2>
       <p><strong>${accuracy}</strong> ${qt("accuracy", "độ chính xác")} · ${t.correct}/${answered} ${qt("answered correctly", "câu tự trả lời đúng")}</p>
       <p>✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")} · ○ ${t.unanswered} ${qt("unanswered", "chưa làm")}</p>
+      ${vaultResultHtml(t)}
       ${reviewing ? `<button data-do="restore">${qt("Back to first attempt", "Về kết quả lượt đầu")}</button>` : groups.length ? `<select aria-label="${qt("Questions to review", "Nhóm câu để ôn")}" data-review-group>
         ${groups.map(([g,label]) => `<option value="${g}">${label} (${rows.filter(r => reviewMatches(r,g)).length})</option>`).join('')}</select>
         <button class="sq-primary" data-do="review">${qt("Review", "Ôn lại")}</button>` : ''}</section>`;
+  }
+
+  function vaultResultHtml(t) {
+    if (reviewing) return '';
+    const total = rows.length;
+    const score = total ? Math.round(t.correct / total * 1000) / 100 : 0;
+    let note;
+    if (attemptSaveState === 'failed') {
+      note = qt("Could not save this attempt to the vault (device storage is full or blocked).", "Chưa lưu được lượt này vào Kho đề (bộ nhớ thiết bị đầy hoặc bị chặn).");
+    } else if (attemptSaveState) {
+      note = qt("✓ Saved to the attempt vault.", "✓ Đã lưu vào Kho đề đã thi.") +
+        (attemptSaveState === 'trimmed' ? ' ' + qt("Older details were trimmed to free space.", "Chi tiết các lượt cũ đã được rút gọn để giải phóng dung lượng.") : '');
+    } else {
+      note = qt("Submitted attempts are kept in the attempt vault.", "Các lượt đã nộp được lưu trong Kho đề đã thi.");
+    }
+    return `<p class="qh-result-score"><strong>${qt("Score", "Điểm")}: ${_fmtScore(score)}/10</strong> · ${t.correct}/${total} ${qt("questions correct", "câu đúng")}</p>
+      <div class="qh-vault-note ${attemptSaveState === 'failed' ? 'qh-warn' : ''}"><span>${note}</span>
+      <button data-do="open-history">${qt("Open vault", "Mở Kho đề")}</button></div>`;
   }
 
   function noteFor(q) {
@@ -1507,6 +1720,7 @@ D. Local Councils`;
       ${listView ? rows.map(renderQuestion).join('') : renderQuestion(rows[current], current)}
       <div class="sq-end">${!finished && !_testMode && t.unanswered ? `<button data-do="reveal-all">${qt("Reveal all answers", "Xem toàn bộ đáp án")}</button>` : ''}
       ${finished && !reviewing ? `<button data-do="retry">${qt("Retry session", "Làm lại phiên")}</button>` : ''}
+      ${!finished && !reviewing ? `<button data-do="restart">${qt("Restart attempt", "Làm lại từ đầu")}</button>` : ''}
       ${!finished ? `<button data-do="finish">${_testMode ? qt("Submit test", "Nộp bài") : qt("Finish session", "Kết thúc lượt học")}</button>` : ''}
       ${reviewing && !finished ? `<button data-do="restore">${qt("Back to first attempt", "Về kết quả lượt đầu")}</button>` : ''}</div></section>
       <aside class="sq-map"><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2>${navigatorHtml()}</aside></div>
@@ -1546,7 +1760,7 @@ D. Local Councils`;
     if (card) current = Number(card.dataset.row);
     const row = rows[current];
     if (!row) return;
-    if (_testMode && _testTimeLimit && !finished && Date.now() >= deadline) return finishRound();
+    if (_testMode && _testTimeLimit && !finished && Date.now() >= deadline) return finishRound(true);
     if (action === 'pick' && event.detail && window.getSelection()?.toString().trim()) return;
     const dialog = _container.querySelector('dialog');
     switch (action) {
@@ -1576,7 +1790,7 @@ D. Local Councils`;
       }
       case 'close': btn.closest('dialog').close(); return;
       case 'back':
-        if (_testMode && !finished && !confirm(qt("Leave this test?", "Thoát bài kiểm tra đang làm?"))) return;
+        if (_testMode && !finished && !confirm(qt("Leave this test? It has not been submitted, so it will NOT be saved to the attempt vault.", "Thoát bài kiểm tra đang làm? Bài chưa nộp nên sẽ KHÔNG được lưu vào Kho đề."))) return;
         _stopTestTimer(); activeListeners.abort(); _destroyHighlighter();
         _mode = 'library'; _renderApp(); return;
       case 'flag': flags[row.key] = !flags[row.key]; break;
@@ -1597,6 +1811,17 @@ D. Local Councils`;
         if (!confirm(qt("Start a new attempt with the same question range?", "Bắt đầu lượt mới với cùng phạm vi câu hỏi?"))) return;
         _answeredMap = {}; _selectedMap = {};
         return _startPlaySession();
+      case 'restart':
+        // Restarting mid-attempt discards it: nothing is written to the vault unless the attempt is submitted.
+        if (finished || reviewing) return;
+        if (!confirm(qt("Restart this attempt? Your current answers will be discarded and this attempt will NOT be saved to the attempt vault because it was not submitted.", "Làm lại từ đầu? Các câu đã chọn sẽ bị hủy và lượt này KHÔNG được lưu vào Kho đề vì chưa nộp bài."))) return;
+        _stopTestTimer();
+        _answeredMap = {}; _selectedMap = {};
+        return _startPlaySession();
+      case 'open-history':
+        _stopTestTimer(); activeListeners.abort(); _destroyHighlighter();
+        _openHistory('library', _currentDeck ? _currentDeck.id : 'all');
+        return;
       case 'reveal-all':
         if (!confirm(qt("Reveal all remaining answers and finish the session?", "Xem đáp án cho tất cả câu còn lại và kết thúc phiên?"))) return;
         rows.forEach(({key}) => {
@@ -1633,6 +1858,228 @@ D. Local Councils`;
     else target?.focus({preventScroll:true});
   }
 
+
+  /* ==========================================================
+     STATE 4 — ATTEMPT VAULT (Kho đề đã luyện thi)
+     Lists every submitted attempt: date/time, score, right / wrong /
+     revealed / unanswered counts, duration, with per-question detail.
+     ========================================================== */
+
+  function _openHistory(back, deckId) {
+    _histState = { query: '', mode: 'all', sort: 'newest', deckId: deckId || 'all', back: back || 'library' };
+    _mode = 'history';
+    _renderApp();
+    _container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function _historyModeLabel(mode) {
+    return mode === 'test' ? qt("Test", "Kiểm tra") : qt("Practice", "Luyện tập");
+  }
+
+  function _historyFilter(all) {
+    const query = _histState.query.trim().toLocaleLowerCase();
+    const sorters = {
+      newest: (a, b) => b.submittedAt - a.submittedAt,
+      oldest: (a, b) => a.submittedAt - b.submittedAt,
+      high: (a, b) => b.score - a.score || b.submittedAt - a.submittedAt,
+      low: (a, b) => a.score - b.score || b.submittedAt - a.submittedAt
+    };
+    return all
+      .filter(a => (_histState.deckId === 'all' || a.deckId === _histState.deckId)
+        && (_histState.mode === 'all' || a.mode === _histState.mode)
+        && (!query || a.deckTitle.toLocaleLowerCase().includes(query)))
+      .sort(sorters[_histState.sort] || sorters.newest);
+  }
+
+  function _historyStatsHtml(list) {
+    const n = list.length;
+    const practice = list.filter(a => a.mode === 'practice').length;
+    const best = n ? Math.max(...list.map(a => a.score)) : 0;
+    const avg = n ? list.reduce((sum, a) => sum + a.score, 0) / n : 0;
+    const totalQ = list.reduce((sum, a) => sum + a.total, 0);
+    const totalC = list.reduce((sum, a) => sum + a.correct, 0);
+    const card = (label, value, sub) => `<div class="qh-stat"><span class="qh-stat-label">${label}</span>
+      <strong class="qh-stat-value">${value}</strong><span class="qh-stat-sub">${sub}</span></div>`;
+    return card(qt("Attempts", "Số lượt"), n, `${practice} ${qt("practice", "luyện tập")} · ${n - practice} ${qt("test", "kiểm tra")}`)
+      + card(qt("Average score", "Điểm trung bình"), n ? _fmtScore(avg) + '<small>/10</small>' : '—', qt("10-point scale", "Thang điểm 10"))
+      + card(qt("Best score", "Điểm cao nhất"), n ? _fmtScore(best) + '<small>/10</small>' : '—', qt("Among shown attempts", "Trong các lượt đang hiển thị"))
+      + card(qt("Overall accuracy", "Độ chính xác chung"), totalQ ? Math.round(100 * totalC / totalQ) + '%' : '—', `${totalC}/${totalQ} ${qt("questions correct", "câu đúng")}`);
+  }
+
+  function _attemptCardHtml(a) {
+    const total = Math.max(a.total, 1);
+    const w = v => (100 * v / total).toFixed(2);
+    const accuracy = a.total ? Math.round(100 * a.correct / a.total) : 0;
+    const tier = a.score >= 8 ? 'good' : a.score >= 5 ? 'mid' : 'low';
+    const canReplay = !!_getDeckById(a.deckId);
+    const limit = a.timeLimitSec ? ` / ${Math.round(a.timeLimitSec / 60)} ${qt("min", "phút")}` : '';
+    const barLabel = `${a.correct} ${qt("correct", "đúng")}, ${a.incorrect} ${qt("incorrect", "sai")}, ${a.revealed} ${qt("revealed", "đã xem")}, ${a.unanswered} ${qt("unanswered", "chưa làm")}`;
+    return `<article class="qh-card qh-${tier}" data-id="${_escAttr(a.id)}">
+      <div class="qh-score" role="img" aria-label="${qt("Score", "Điểm")} ${_fmtScore(a.score)} / 10"><b>${_fmtScore(a.score)}</b><small>/10</small></div>
+      <div class="qh-main">
+        <div class="qh-top">
+          <h3 class="qh-title">${_esc(a.deckTitle || '—')}</h3>
+          <span class="qh-tag qh-tag-${a.mode}">${_historyModeLabel(a.mode)}</span>
+          ${a.autoSubmitted ? `<span class="qh-tag qh-tag-auto">${qt("Auto-submitted", "Hết giờ tự nộp")}</span>` : ''}
+        </div>
+        <p class="qh-meta"><span>${_fmtDateTime(a.submittedAt)}</span> · <span>⏱ ${_fmtDuration(a.durationSec)}${limit}</span> · <span>${a.total} ${qt("questions", "câu")}</span></p>
+        <div class="qh-bar" role="img" aria-label="${_escAttr(barLabel)}"><i class="qh-seg-c" style="width:${w(a.correct)}%"></i><i class="qh-seg-w" style="width:${w(a.incorrect)}%"></i><i class="qh-seg-r" style="width:${w(a.revealed)}%"></i></div>
+        <ul class="qh-chips">
+          <li class="qh-c-good">✓ ${a.correct} ${qt("correct", "đúng")}</li>
+          <li class="qh-c-bad">✕ ${a.incorrect} ${qt("incorrect", "sai")}</li>
+          <li class="qh-c-warn">◉ ${a.revealed} ${qt("revealed", "đã xem")}</li>
+          <li class="qh-c-mute">○ ${a.unanswered} ${qt("unanswered", "chưa làm")}</li>
+          <li class="qh-c-mute">${accuracy}% ${qt("accuracy", "chính xác")}</li>
+        </ul>
+      </div>
+      <div class="qh-actions">
+        <button class="qh-btn qh-btn-primary" data-act="detail">${qt("Details", "Chi tiết")}</button>
+        <button class="qh-btn" data-act="replay" ${canReplay ? '' : `disabled title="${qt("This deck was deleted", "Bộ đề đã bị xóa")}"`}>${qt("Retake deck", "Làm lại đề")}</button>
+        <button class="qh-btn qh-btn-danger" data-act="delete" aria-label="${qt("Delete this attempt", "Xóa lượt này")}">${qt("Delete", "Xóa")}</button>
+      </div>
+    </article>`;
+  }
+
+  function _attemptDetailHtml(a) {
+    const nonCorrect = a.incorrect + a.revealed + a.unanswered;
+    const labels = {
+      incorrect: qt("✕ Incorrect", "✕ Sai"),
+      revealed: qt("◉ Answer revealed", "◉ Đã xem đáp án"),
+      unanswered: qt("○ Unanswered", "○ Chưa làm")
+    };
+    const items = a.wrong.map(x => {
+      const st = labels[x.st] ? x.st : 'unanswered';
+      return `<li class="qh-w qh-w-${st}">
+        <div class="qh-w-head"><span>${qt("Question", "Câu")} ${Number(x.n) || ''}${x.sec ? ' · ' + _esc(x.sec) : ''}</span><span>${labels[st]}</span></div>
+        <p class="qh-w-q">${_esc(x.q)}</p>
+        ${x.pick ? `<p class="qh-w-line qh-w-no"><span>${qt("Your answer", "Bạn chọn")}</span>${_esc(x.pick)}</p>` : ''}
+        <p class="qh-w-line qh-w-ok"><span>${qt("Correct answer", "Đáp án đúng")}</span>${_esc(x.ans)}</p></li>`;
+    }).join('');
+    let note = '';
+    if (!nonCorrect) note = qt("Perfect — every question was answered correctly.", "Tuyệt vời — trả lời đúng tất cả các câu.");
+    else if (!a.wrong.length) note = qt("Per-question details for this attempt are no longer stored.", "Chi tiết từng câu của lượt này không còn được lưu.");
+    else if (a.detailCut) note = qt(`Showing the first ${a.wrong.length} of ${nonCorrect} questions.`, `Chỉ hiển thị ${a.wrong.length}/${nonCorrect} câu đầu tiên.`);
+    const tier = a.score >= 8 ? 'good' : a.score >= 5 ? 'mid' : 'low';
+    const info = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    return `<div class="qh-dialog-inner">
+      <header class="qh-dlg-head"><h2>${qt("Attempt details", "Chi tiết lượt thi")}</h2>
+        <button class="qh-btn" data-act="close">${qt("Close", "Đóng")}</button></header>
+      <div class="qh-dlg-body">
+        <div class="qh-d-summary qh-${tier}">
+          <div class="qh-score"><b>${_fmtScore(a.score)}</b><small>/10</small></div>
+          <dl class="qh-d-info">
+            ${info(qt("Deck", "Bộ đề"), _esc(a.deckTitle || '—'))}
+            ${info(qt("Type", "Hình thức"), _historyModeLabel(a.mode) + (a.autoSubmitted ? ' · ' + qt("auto-submitted", "hết giờ tự nộp") : ''))}
+            ${info(qt("Started", "Bắt đầu"), _fmtDateTime(a.startedAt, true))}
+            ${info(qt("Submitted", "Nộp bài"), _fmtDateTime(a.submittedAt, true))}
+            ${info(qt("Time spent", "Thời gian làm"), _fmtDuration(a.durationSec) + (a.timeLimitSec ? ` / ${Math.round(a.timeLimitSec / 60)} ${qt("min", "phút")}` : ''))}
+            ${info(qt("Result", "Kết quả"), `✓ ${a.correct} · ✕ ${a.incorrect} · ◉ ${a.revealed} · ○ ${a.unanswered} (${a.total} ${qt("questions", "câu")})`)}
+          </dl>
+        </div>
+        ${nonCorrect ? `<h3 class="qh-d-sub">${qt("Questions not answered correctly", "Các câu chưa đúng")} (${nonCorrect})</h3>` : ''}
+        ${note ? `<p class="qh-d-note">${note}</p>` : ''}
+        ${items ? `<ol class="qh-wrong">${items}</ol>` : ''}
+      </div></div>`;
+  }
+
+  function _renderHistoryBody() {
+    if (!_container) return;
+    const all = _loadHistory();
+    const list = _historyFilter(all);
+    const q = sel => _container.querySelector(sel);
+    q('#qh-badge').textContent = all.length + ' ' + qt('attempts', 'lượt');
+    q('#qh-stats').innerHTML = _historyStatsHtml(list);
+    const clear = q('#qh-clear');
+    clear.textContent = qt('Delete shown attempts', 'Xóa các lượt đang hiển thị') + ' (' + list.length + ')';
+    clear.disabled = list.length === 0;
+    q('#qh-list').innerHTML = list.length
+      ? list.map(_attemptCardHtml).join('')
+      : `<div class="empty-state qh-empty"><div class="empty-state-icon">🗂️</div>
+          <h3>${all.length ? qt("No attempts match these filters", "Không có lượt nào khớp bộ lọc") : qt("The vault is empty", "Kho đề đang trống")}</h3>
+          <p>${all.length ? qt("Change the search or filters to see more.", "Đổi từ khóa hoặc bộ lọc để xem thêm.")
+            : qt("Submit a practice session or a test and it will be saved here with its score and date.", "Nộp một bài luyện tập hoặc bài kiểm tra, kết quả sẽ được lưu tại đây cùng điểm số và thời gian.")}</p></div>`;
+  }
+
+  function _renderHistoryMode() {
+    if (!_container) return;
+    const all = _loadHistory();
+
+    // Deck filter options: every deck that has attempts, plus the deck currently filtered on.
+    const decks = new Map();
+    all.slice().sort((a, b) => a.submittedAt - b.submittedAt).forEach(a => decks.set(a.deckId, a.deckTitle));
+    if (_histState.deckId !== 'all' && !decks.has(_histState.deckId)) {
+      decks.set(_histState.deckId, (_getDeckById(_histState.deckId) || {}).title || '—');
+    }
+    const opt = (value, label, current) => `<option value="${_escAttr(value)}" ${value === current ? 'selected' : ''}>${_esc(label)}</option>`;
+
+    _container.innerHTML = `
+      <div class="tab-content quiz-app qh-app">
+        <div class="quiz-header-row">
+          <button class="btn btn-ghost" id="qh-back" style="padding:6px 14px;">${qt("← Back", "← Quay lại")}</button>
+          <h2 class="section-header" style="margin-bottom:0;">${qt("Attempt vault", "Kho đề đã luyện thi")}</h2>
+          <span class="quiz-badge" id="qh-badge"></span>
+        </div>
+        <p class="qh-note">${qt("Only submitted attempts are saved. An attempt you restart or leave before submitting is discarded and never appears here. The vault is stored on this device.", "Chỉ những lượt đã nộp bài mới được lưu. Lượt làm lại hoặc thoát giữa chừng khi chưa nộp sẽ bị hủy và không xuất hiện ở đây. Kho được lưu trên thiết bị này.")}</p>
+        <div class="qh-stats" id="qh-stats"></div>
+        <div class="qh-toolbar">
+          <label class="qh-field qh-search"><span>${qt("Search", "Tìm kiếm")}</span>
+            <input type="search" id="qh-search" value="${_escAttr(_histState.query)}" placeholder="${qt("Deck name", "Tên bộ đề")}" autocomplete="off"></label>
+          <label class="qh-field"><span>${qt("Deck", "Bộ đề")}</span>
+            <select id="qh-deck">${opt('all', qt("All decks", "Tất cả bộ đề"), _histState.deckId)}${Array.from(decks, ([id, title]) => opt(id, title, _histState.deckId)).join('')}</select></label>
+          <label class="qh-field"><span>${qt("Type", "Hình thức")}</span>
+            <select id="qh-mode">${opt('all', qt("All", "Tất cả"), _histState.mode)}${opt('practice', qt("Practice", "Luyện tập"), _histState.mode)}${opt('test', qt("Test", "Kiểm tra"), _histState.mode)}</select></label>
+          <label class="qh-field"><span>${qt("Sort by", "Sắp xếp")}</span>
+            <select id="qh-sort">${opt('newest', qt("Newest first", "Mới nhất"), _histState.sort)}${opt('oldest', qt("Oldest first", "Cũ nhất"), _histState.sort)}${opt('high', qt("Highest score", "Điểm cao nhất"), _histState.sort)}${opt('low', qt("Lowest score", "Điểm thấp nhất"), _histState.sort)}</select></label>
+          <button class="qh-btn qh-btn-danger qh-clear" id="qh-clear" type="button"></button>
+        </div>
+        <div class="qh-list" id="qh-list"></div>
+        <dialog class="qh-dialog" id="qh-dialog" aria-label="${qt("Attempt details", "Chi tiết lượt thi")}"></dialog>
+      </div>`;
+
+    _renderHistoryBody();
+
+    const dialog = _container.querySelector('#qh-dialog');
+    _container.querySelector('#qh-back').addEventListener('click', () => {
+      if (_histState.back === 'mode-select' && _currentDeck && _getDeckById(_currentDeck.id)) {
+        _mode = 'mode-select';
+      } else {
+        _mode = 'library';
+        _currentDeck = null;
+      }
+      _renderApp();
+    });
+    _container.querySelector('#qh-search').addEventListener('input', e => { _histState.query = e.target.value; _renderHistoryBody(); });
+    [['#qh-deck', 'deckId'], ['#qh-mode', 'mode'], ['#qh-sort', 'sort']].forEach(([selector, key]) => {
+      _container.querySelector(selector).addEventListener('change', e => { _histState[key] = e.target.value; _renderHistoryBody(); });
+    });
+    _container.querySelector('#qh-clear').addEventListener('click', () => {
+      const shown = _historyFilter(_loadHistory());
+      if (!shown.length) return;
+      if (!confirm(qt(`Delete ${shown.length} attempt(s) currently shown? This cannot be undone.`, `Xóa ${shown.length} lượt đang hiển thị? Thao tác này không thể hoàn tác.`))) return;
+      _removeAttempts(shown.map(a => a.id));
+      _renderHistoryMode();
+    });
+    _container.querySelector('#qh-list').addEventListener('click', e => {
+      const btn = e.target.closest('[data-act]');
+      const card = e.target.closest('[data-id]');
+      if (!btn || !card) return;
+      const attempt = _loadHistory().find(a => a.id === card.dataset.id);
+      if (!attempt) return _renderHistoryBody();
+      if (btn.dataset.act === 'detail') {
+        dialog.innerHTML = _attemptDetailHtml(attempt);
+        dialog.showModal();
+      } else if (btn.dataset.act === 'replay') {
+        _handlePlayDeck(attempt.deckId);
+      } else if (btn.dataset.act === 'delete') {
+        if (!confirm(qt("Delete this attempt from the vault? This cannot be undone.", "Xóa lượt này khỏi Kho đề? Thao tác này không thể hoàn tác."))) return;
+        _removeAttempts([attempt.id]);
+        _renderHistoryMode();
+      }
+    });
+    dialog.addEventListener('click', e => {
+      if (e.target === dialog || e.target.closest('[data-act="close"]')) dialog.close();
+    });
+  }
 
   /* ==========================================================
      SHARE & IMPORT HANDLERS
