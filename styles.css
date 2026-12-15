@@ -27590,3 +27590,15 @@ body.theme-optimized .sq-hp progress { border-radius: 0; }
 .sq-nav-section h3 { margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
 .sq-nav-section header span { color: var(--sq-muted); font-size: .8rem; }
 .sq-nav-section .sq-grid { margin-top: .4rem; }
+.sq-nav-section .sq-grid[hidden] { display:none }
+.sq-room .sq-nav-section h3 button {
+  display:flex; align-items:baseline; gap:.45rem; width:100%; padding:.45rem .2rem;
+  text-align:start; color:inherit; border:0; font-weight:650;
+}
+.sq-nav-section h3 button::before { content:'▸'; color:var(--sq-accent) }
+.sq-nav-section h3 button[aria-expanded="true"]::before { content:'▾' }
+.sq-nav-section h3 small { margin-inline-start:auto; white-space:nowrap; font-size:.8rem; color:var(--sq-muted); font-weight:400 }
+.sq-map .sq-nav-groups, .sq-nav-sheet .sq-nav-groups { overflow-y:auto; min-height:0; overscroll-behavior:contain }
+.sq-map, .sq-nav-sheet[open], .sq-nav-content { flex-direction:column }
+.sq-nav-sheet[open], .sq-nav-content { display:flex; min-height:0 }
+@media(min-width:781px){.sq-map {display:flex}}

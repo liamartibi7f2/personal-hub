@@ -1173,6 +1173,8 @@ D. Local Councils`;
   let listView = false;
   let instantGrade = false;
   let navFilter = 'all';
+  const expandedSections = new Set();
+  let mappedRow = null;
   let reviewing = null;
   let marks = {};
   let undoMark = null;
@@ -1193,6 +1195,8 @@ D. Local Councils`;
 
   let highlightMode = false;
   function setupRoom() {
+    expandedSections.clear();
+    mappedRow = null;
     highlightMode = false;
     rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
       q, key: si + '-' + qi, sectionIndex: si, section: s.title || 'Phần ' + (si + 1)
@@ -1404,7 +1408,7 @@ D. Local Councils`;
     const groups = new Map();
     rows.forEach((row, index) => {
       if (!groups.has(row.sectionIndex)) {
-        groups.set(row.sectionIndex, { title: row.section, first: index, last: index, buttons: [] });
+        groups.set(row.sectionIndex, { id: row.sectionIndex, title: row.section, first: index, last: index, buttons: [] });
       }
       const group = groups.get(row.sectionIndex);
       group.last = index;
@@ -1417,16 +1421,33 @@ D. Local Councils`;
     });
     const sections = Array.from(groups.values()).filter(group => group.buttons.length).map(group => {
       const range = group.first === group.last ? group.first + 1 : (group.first + 1) + '–' + (group.last + 1);
-      return `<section class="sq-nav-section"><header><h3>${_esc(group.title)}</h3><span>Câu ${range}</span></header>
-        <div class="sq-grid">${group.buttons.join('')}</div></section>`;
+      const open = expandedSections.has(group.id);
+      return `<section class="sq-nav-section"><h3><button type="button" data-do="toggle-section" data-section="${group.id}" aria-expanded="${open}">
+        <span>${_esc(group.title)}</span><small>Câu ${range}</small></button></h3>
+        <div class="sq-grid" ${open ? '' : 'hidden'}>${group.buttons.join('')}</div></section>`;
     }).join('');
     return `<div class="sq-nav-content"><p class="sq-nav-location">Đang xem <strong>${_esc(rows[current].section)}</strong> · Câu ${current + 1}</p>
       <label>Lọc câu <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
       ${statusLabels[f] || 'Tất cả'}</option>`).join('')}</select></label>
-      ${sections || '<p>Không có câu phù hợp.</p>'}</div>`;
+      <div class="sq-nav-groups">${sections || '<p>Không có câu phù hợp.</p>'}</div></div>`;
+  }
+
+  function scrollMapToCurrent(map) {
+    const pane = map?.querySelector('.sq-nav-groups');
+    const cell = pane?.querySelector('[aria-current="true"]');
+    if (!cell?.getClientRects().length) return;
+    const box = cell.getBoundingClientRect();
+    const view = pane.getBoundingClientRect();
+    if (box.top < view.top || box.bottom > view.bottom) {
+      pane.scrollTop += box.top - view.top - (pane.clientHeight - box.height) / 2;
+    }
   }
 
   function _renderPlayMode() {
+    if (mappedRow !== rows[current]) {
+      mappedRow = rows[current];
+      expandedSections.add(mappedRow.sectionIndex);
+    }
     activeListeners?.abort();
     activeListeners = new AbortController();
     const t = counts();
@@ -1454,6 +1475,7 @@ D. Local Councils`;
       <dialog class="sq-sheet sq-nav-sheet" aria-label="Bản đồ câu hỏi"><header><h2>Bản đồ câu hỏi</h2><button data-do="close">Đóng</button></header>${navigatorHtml()}</dialog>
       <dialog class="sq-sheet sq-notebook" aria-label="Sổ tay phiên học"><header><h2>Sổ tay phiên học</h2><button data-do="close">Đóng</button></header><div></div></dialog></div>`;
     const room = _container.querySelector('.sq-room');
+    scrollMapToCurrent(room.querySelector('.sq-map'));
     room.addEventListener('click', roomClick);
     room.addEventListener('input', e => {
       if (!e.target.matches('[data-note]')) return;
@@ -1469,6 +1491,7 @@ D. Local Councils`;
       navFilter = e.target.value;
       room.querySelectorAll('.sq-map,.sq-nav-sheet').forEach(map => {
         map.querySelector('.sq-nav-content').outerHTML = navigatorHtml();
+        scrollMapToCurrent(map);
       });
       (room.querySelector('.sq-nav-sheet[open] select') || room.querySelector('.sq-map select'))?.focus();
     });
@@ -1490,7 +1513,23 @@ D. Local Councils`;
     const dialog = _container.querySelector('dialog');
     switch (action) {
       case 'ink-mode': highlightMode = !highlightMode; break;
-      case 'map': dialog.showModal(); return;
+      case 'toggle-section': {
+        const id = Number(btn.dataset.section);
+        const open = !expandedSections.has(id);
+        if (open) expandedSections.add(id);
+        else expandedSections.delete(id);
+        _container.querySelectorAll(`[data-do="toggle-section"][data-section="${id}"]`).forEach(toggle => {
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.closest('.sq-nav-section').querySelector('.sq-grid').hidden = !open;
+        });
+        return;
+      }
+      case 'map':
+        expandedSections.add(row.sectionIndex);
+        dialog.querySelector('.sq-nav-content').outerHTML = navigatorHtml();
+        dialog.showModal();
+        scrollMapToCurrent(dialog);
+        return;
       case 'notebook': {
         const notebook = _container.querySelector('.sq-notebook');
         notebook.querySelector('div').innerHTML = notebookHtml();
