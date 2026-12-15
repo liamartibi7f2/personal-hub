@@ -1195,7 +1195,7 @@ D. Local Councils`;
   function setupRoom() {
     highlightMode = false;
     rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
-      q, key: si + '-' + qi, section: s.title || 'Phần ' + (si + 1)
+      q, key: si + '-' + qi, sectionIndex: si, section: s.title || 'Phần ' + (si + 1)
     })));
     current = 0;
     flags = {};
@@ -1401,14 +1401,29 @@ D. Local Councils`;
 
   function navigatorHtml() {
     const filters = ['all','unanswered','flagged', ...(_testMode && !finished ? ['selected'] : ['incorrect','revealed'])];
-    return `<label>Lọc câu <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
+    const groups = new Map();
+    rows.forEach((row, index) => {
+      if (!groups.has(row.sectionIndex)) {
+        groups.set(row.sectionIndex, { title: row.section, first: index, last: index, buttons: [] });
+      }
+      const group = groups.get(row.sectionIndex);
+      group.last = index;
+      if (navFilter !== 'all' && !reviewMatches(row, navFilter)) return;
+      const status = statusOf(row.key);
+      const label = row.section + ', câu ' + (index + 1) + ', ' + statusLabels[status]
+        + (flags[row.key] ? ', đã đánh dấu' : '');
+      group.buttons.push(`<button data-do="jump" data-index="${index}" aria-current="${index === current}" aria-label="${_escAttr(label)}">
+        ${index + 1}<small>${statusLabels[status].split(' ')[0]}${flags[row.key] ? '★' : ''}</small></button>`);
+    });
+    const sections = Array.from(groups.values()).filter(group => group.buttons.length).map(group => {
+      const range = group.first === group.last ? group.first + 1 : (group.first + 1) + '–' + (group.last + 1);
+      return `<section class="sq-nav-section"><header><h3>${_esc(group.title)}</h3><span>Câu ${range}</span></header>
+        <div class="sq-grid">${group.buttons.join('')}</div></section>`;
+    }).join('');
+    return `<div class="sq-nav-content"><p class="sq-nav-location">Đang xem <strong>${_esc(rows[current].section)}</strong> · Câu ${current + 1}</p>
+      <label>Lọc câu <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
       ${statusLabels[f] || 'Tất cả'}</option>`).join('')}</select></label>
-      <div class="sq-grid">${rows.map((r,i) => {
-        const status = statusOf(r.key);
-        if (navFilter !== 'all' && !reviewMatches(r,navFilter)) return '';
-        return `<button data-do="jump" data-index="${i}" aria-current="${i === current}" aria-label="Câu ${i+1}, ${statusLabels[status]}${flags[r.key] ? ', đã đánh dấu' : ''}">
-          ${i+1}<small>${statusLabels[status].split(' ')[0]}${flags[r.key] ? '★' : ''}</small></button>`;
-      }).join('') || '<p>Không có câu phù hợp.</p>'}</div>`;
+      ${sections || '<p>Không có câu phù hợp.</p>'}</div>`;
   }
 
   function _renderPlayMode() {
@@ -1453,9 +1468,7 @@ D. Local Councils`;
       if (!e.target.matches('[data-filter]')) return;
       navFilter = e.target.value;
       room.querySelectorAll('.sq-map,.sq-nav-sheet').forEach(map => {
-        const label = map.querySelector('label');
-        map.querySelector('.sq-grid').remove();
-        label.outerHTML = navigatorHtml();
+        map.querySelector('.sq-nav-content').outerHTML = navigatorHtml();
       });
       (room.querySelector('.sq-nav-sheet[open] select') || room.querySelector('.sq-map select'))?.focus();
     });

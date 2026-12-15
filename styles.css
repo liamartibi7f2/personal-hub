@@ -27581,3 +27581,12 @@ body.theme-optimized .sq-hp progress { border-radius: 0; }
 .sq-room div.sq-option {font:inherit;color:inherit;border:1px solid var(--sq-line);border-radius:var(--sq-control-corner);cursor:text}
 .sq-tools [data-do="ink-mode"][aria-pressed="true"] {background:var(--sq-accent);color:var(--sq-on-accent)}
 @media (pointer:coarse) {.sq-palette button {min-width:42px;min-height:44px}}
+
+/* Section headings follow the session order in both quiz maps. */
+.sq-nav-location { margin: 0 0 .85rem; color: var(--sq-muted); font-size: .88rem; overflow-wrap: anywhere; }
+.sq-nav-location strong { color: var(--sq-accent); }
+.sq-nav-section { margin-top: 1rem; border-top: 1px solid var(--sq-line); padding-top: .65rem; }
+.sq-nav-section > header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem .5rem; }
+.sq-nav-section h3 { margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
+.sq-nav-section header span { color: var(--sq-muted); font-size: .8rem; }
+.sq-nav-section .sq-grid { margin-top: .4rem; }
