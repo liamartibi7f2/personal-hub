@@ -16,6 +16,10 @@
      - destroy()        → cleans up state
    ============================================================ */
 
+let quizLanguage = 'en';
+try { quizLanguage = localStorage.getItem('hub_system_language') === 'vi' ? 'vi' : 'en'; } catch {}
+function qt(en, vi) { return quizLanguage === 'vi' ? vi : en; }
+
 const quizModule = (function () {
   'use strict';
 
@@ -113,6 +117,38 @@ D. Local Councils`;
      RENDER / DESTROY (module contract)
      ========================================================== */
 
+  window.addEventListener('hubLanguageChanged', event => {
+    const next = event.detail === 'vi' ? 'vi' : 'en';
+    if (quizLanguage === next) return;
+    quizLanguage = next;
+    if (!_container) return;
+    if (!_container.querySelector('.sq-room,.quiz-header-row')) {
+      render(_container);
+      return;
+    }
+    const fields = Array.from(_container.querySelectorAll('input[id],textarea[id],select[id]'))
+      .filter(el => el.type !== 'file')
+      .map(el => ({id:el.id, value:el.value, checked:el.checked}));
+    const settingsOpen = _container.querySelector('.sq-settings')?.open;
+    const openModal = _container.querySelector('.ai-modal-overlay[style*="flex"],.hub-quiz-share-overlay[style*="flex"]')?.id;
+    const shareCode = _container.querySelector('#hub-quiz-share-code-display')?.textContent;
+    const dialog = _container.querySelector('dialog[open]')?.classList.contains('sq-notebook') ? 'notebook'
+      : _container.querySelector('dialog[open]') ? 'map' : null;
+    _renderApp();
+    for (const field of fields) {
+      const el = document.getElementById(field.id);
+      if (el && _container.contains(el)) {
+        el.value = field.value;
+        if (el.type === 'checkbox') el.checked = field.checked;
+      }
+    }
+    if (settingsOpen) _container.querySelector('.sq-settings').open = true;
+    if (openModal) document.getElementById(openModal).style.display = 'flex';
+    if (shareCode) _container.querySelector('#hub-quiz-share-code-display').textContent = shareCode;
+    _container.querySelector('#sq-search')?.dispatchEvent(new Event('input'));
+    if (dialog) _container.querySelector('[data-do="'+dialog+'"]')?.click();
+  });
+
   async function render(container) {
     _container = container;
 
@@ -120,7 +156,7 @@ D. Local Councils`;
     container.innerHTML =
       '<div class="tab-content quiz-app" style="display:flex;align-items:center;justify-content:center;min-height:300px">' +
         '<div class="hub-notes-loading" style="font-family:var(--font-mono);color:var(--text-muted);font-size:0.85rem">' +
-          '<span class="hub-notes-loading-dot">●</span> Loading decks...' +
+          `<span class="hub-notes-loading-dot">●</span> ${qt("Loading decks...", "Đang tải bộ đề...")}` +
         '</div>' +
       '</div>';
 
@@ -132,7 +168,7 @@ D. Local Councils`;
       if (!Array.isArray(data.decks)) throw new Error('Invalid quiz library');
     } catch {
       if (_container !== container || request !== libraryRequest) return;
-      container.innerHTML = '<div class="quiz-app"><p>Chưa đọc được thư viện Quiz. Kiểm tra kết nối và tài khoản rồi thử lại.</p><button class="btn btn-primary">Tải lại thư viện</button></div>';
+      container.innerHTML = `<div class="quiz-app"><p>${qt("Could not load your quiz library. Check your connection and account, then try again.", "Chưa đọc được thư viện Quiz. Kiểm tra kết nối và tài khoản rồi thử lại.")}</p><button class="btn btn-primary">${qt("Reload library", "Tải lại thư viện")}</button></div>`;
       container.querySelector('button').onclick = () => render(container);
       return;
     }
@@ -199,9 +235,9 @@ D. Local Councils`;
 
   function _saveDecks(change) {
     HubDB.saveQuizData({decks:_decks},change,libraryOwner).then(status => {
-      if (_container && status === 'pending') _showToast('Đã lưu trên thiết bị. Đang chờ đồng bộ.');
+      if (_container && status === 'pending') _showToast(qt("Saved on this device. Waiting to sync.", "Đã lưu trên thiết bị. Đang chờ đồng bộ."));
     }).catch(() => {
-      if (_container) _showToast('Chưa lưu được bộ đề. Kiểm tra dung lượng thiết bị và tài khoản.');
+      if (_container) _showToast(qt("Could not save the deck. Check device storage and your account.", "Chưa lưu được bộ đề. Kiểm tra dung lượng thiết bị và tài khoản."));
     });
   }
 
@@ -269,7 +305,7 @@ D. Local Councils`;
                 <div class="deck-card-top">
                   <h3 class="deck-card-title">${_esc(deck.title)}</h3>
                   <button class="deck-delete-btn" data-action="delete" data-deck-id="${_escAttr(deck.id)}"
-                          title="Delete deck" aria-label="Delete ${_escAttr(deck.title)}">
+                          title="${qt("Delete deck", "Xóa bộ đề")}" aria-label="${qt("Delete ", "Xóa ")}${_escAttr(deck.title)}">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                       <path d="M3 5h10M6 5V3h4v2M5 5v8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1V5"
                             stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -277,18 +313,18 @@ D. Local Councils`;
                   </button>
                 </div>
                 <p class="deck-card-meta">
-                  ${questionCount} câu · ${sectionCount} phần
-                  ${saved ? `<br>${saved.finished ? 'Phiên gần nhất' : 'Đang học'} · ${done}/${saved.shuffledQuestions?.reduce((n,s) => n+s.questions.length,0) || questionCount} câu đã trả lời` : ''}
+                  ${questionCount} ${qt("questions", "câu")} · ${sectionCount} ${qt("sections", "phần")}
+                  ${saved ? `<br>${saved.finished ? qt("Last session", "Phiên gần nhất") : qt("In progress", "Đang học")} · ${done}/${saved.shuffledQuestions?.reduce((n,s) => n+s.questions.length,0) || questionCount} ${qt("questions answered", "câu đã trả lời")}` : ''}
                 </p>
                 <div class="deck-card-actions">
                   <button class="deck-play-btn" data-action="play" data-deck-id="${_escAttr(deck.id)}">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
                       <polygon points="4,2 14,8 4,14"/>
                     </svg>
-                    ${saved ? 'Mở phiên đã lưu' : 'Bắt đầu học'}
+                    ${saved ? qt("Open saved session", "Mở phiên đã lưu") : qt("Start studying", "Bắt đầu học")}
                   </button>
                   <button class="hub-quiz-share-btn" data-action="share" data-deck-id="${_escAttr(deck.id)}"
-                          title="Share this deck" aria-label="Share ${_escAttr(deck.title)}">
+                          title="${qt("Share this deck", "Chia sẻ bộ đề")}" aria-label="${qt("Share ", "Chia sẻ ")}${_escAttr(deck.title)}">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                       <path d="M6 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor"/>
                       <path d="M11 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor"/>
@@ -308,11 +344,11 @@ D. Local Councils`;
       <div class="tab-content quiz-app">
         <!-- Header row -->
         <div class="quiz-header-row">
-          <h2 class="section-header" style="margin-bottom:0;">Thư viện Quiz</h2>
-          <span class="quiz-badge">${hasDecks ? decks.length + ' deck' + (decks.length !== 1 ? 's' : '') : 'Empty'}</span>
+          <h2 class="section-header" style="margin-bottom:0;">${qt("Quiz library", "Thư viện Quiz")}</h2>
+          <span class="quiz-badge">${hasDecks ? decks.length + qt(decks.length === 1 ? ' deck' : ' decks', ' bộ đề') : qt("Empty", "Trống")}</span>
         </div>
 
-        ${localLibrary ? '<p class="deck-card-meta">Đang xem thư viện lưu trên thiết bị.</p>' : ''}
+        ${localLibrary ? `<p class="deck-card-meta">${qt("Showing the library saved on this device.", "Đang xem thư viện lưu trên thiết bị.")}</p>` : ''}
         <!-- Create & AI buttons (always visible) -->
         <div class="quiz-library-actions">
           <button class="btn btn-primary deck-create-btn" id="btn-create-deck">
@@ -320,26 +356,26 @@ D. Local Councils`;
               <line x1="9" y1="3" x2="9" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               <line x1="3" y1="9" x2="15" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
-            Tạo bộ đề
+            ${qt("Create deck", "Tạo bộ đề")}
           </button>
           <button class="btn btn-secondary deck-ai-btn" id="btn-ai-generate">
-            <span class="ai-btn-icon">✨</span> AI Generate
+            <span class="ai-btn-icon">✨</span> ${qt("AI Generate", "Tạo bằng AI")}
           </button>
         </div>
 
-        ${hasDecks ? '<div class="sq-config"><label>Tìm bộ đề <input type="search" id="sq-search" placeholder="Tên bộ đề"></label><label><input type="checkbox" id="sq-ongoing"> Đang học</label></div><p hidden id="sq-no-decks">Không tìm thấy bộ đề phù hợp.</p>' : ''}
+        ${hasDecks ? `<div class="sq-config"><label>${qt("Find a deck", "Tìm bộ đề")} <input type="search" id="sq-search" placeholder="${qt("Deck name", "Tên bộ đề")}"></label><label><input type="checkbox" id="sq-ongoing"> ${qt("In progress", "Đang học")}</label></div><p hidden id="sq-no-decks">${qt("No matching decks.", "Không tìm thấy bộ đề phù hợp.")}</p>` : ''}
         ${hasDecks ? gridHtml : `
           <!-- Empty state -->
           <div class="empty-state">
             <div class="empty-state-icon">📝</div>
-            <h3>No decks yet</h3>
-            <p>Create your first quiz deck by pasting formatted text.</p>
+            <h3>${qt("No decks yet", "Chưa có bộ đề")}</h3>
+            <p>${qt("Create your first quiz deck by pasting formatted text.", "Dán văn bản theo mẫu để tạo bộ đề đầu tiên.")}</p>
             <button class="btn btn-primary" id="btn-create-first">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                 <line x1="9" y1="3" x2="9" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                 <line x1="3" y1="9" x2="15" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              Create Your First Deck
+              ${qt("Create Your First Deck", "Tạo bộ đề đầu tiên")}
             </button>
           </div>
         `}
@@ -351,17 +387,17 @@ D. Local Councils`;
               <path d="M9 14V4M5 8l4-4 4 4" stroke="var(--accent-primary)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
               <path d="M3 11v3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3" stroke="var(--accent-primary)" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
-            <span class="hub-quiz-import-title">Import Shared Deck</span>
+            <span class="hub-quiz-import-title">${qt("Import Shared Deck", "Nhập bộ đề được chia sẻ")}</span>
           </div>
           <div class="hub-quiz-import-row">
             <span class="hub-quiz-import-prefix">#</span>
             <input type="text" id="hub-quiz-import-input" class="hub-quiz-import-input"
-                   placeholder="ENTER ACCESS CODE" maxlength="6" spellcheck="false" autocomplete="off">
+                   placeholder="${qt("ENTER ACCESS CODE", "NHẬP MÃ CHIA SẺ")}" maxlength="6" spellcheck="false" autocomplete="off">
             <button class="hub-quiz-import-btn" id="hub-quiz-import-btn">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <path d="M5 8l2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
-              Import
+              ${qt("Import", "Nhập")}
             </button>
           </div>
           <div class="hub-quiz-import-status" id="hub-quiz-import-status"></div>
@@ -371,23 +407,23 @@ D. Local Councils`;
         <div class="hub-quiz-share-overlay" id="hub-quiz-share-overlay" style="display:none;">
           <div class="hub-quiz-share-modal glass-card">
             <div class="hub-quiz-share-header">
-              <h3 class="hub-quiz-share-title">Deck Shared</h3>
-              <button class="hub-quiz-share-close" id="hub-quiz-share-close" aria-label="Close">&times;</button>
+              <h3 class="hub-quiz-share-title">${qt("Deck Shared", "Đã chia sẻ bộ đề")}</h3>
+              <button class="hub-quiz-share-close" id="hub-quiz-share-close" aria-label="${qt("Close", "Đóng")}">&times;</button>
             </div>
             <div class="hub-quiz-share-body">
-              <p class="hub-quiz-share-desc">Share this code or link with others to let them import this deck.</p>
+              <p class="hub-quiz-share-desc">${qt("Share this code or link with others to let them import this deck.", "Gửi mã hoặc liên kết này để người khác nhập bộ đề.")}</p>
               <div class="hub-quiz-share-code-display" id="hub-quiz-share-code-display">------</div>
               <div class="hub-quiz-share-link-row">
                 <input type="text" class="hub-quiz-share-link-input" id="hub-quiz-share-link-input" readonly
                        placeholder="https://...">
                 <button class="hub-quiz-share-copy-btn" id="hub-quiz-share-copy-btn">
-                  Copy Link
+                  ${qt("Copy Link", "Sao chép liên kết")}
                 </button>
               </div>
               <div class="hub-quiz-share-feedback" id="hub-quiz-share-feedback"></div>
             </div>
             <div class="hub-quiz-share-footer">
-              <button class="btn btn-ghost" id="hub-quiz-share-done">Done</button>
+              <button class="btn btn-ghost" id="hub-quiz-share-done">${qt("Done", "Xong")}</button>
             </div>
           </div>
         </div>
@@ -396,29 +432,29 @@ D. Local Councils`;
         <div class="ai-modal-overlay" id="ai-modal-overlay" style="display:none;">
           <div class="ai-modal glass-card">
             <div class="ai-modal-header">
-              <h3><span class="ai-modal-icon">✨</span> AI Quiz Generator</h3>
-              <button class="ai-modal-close" id="btn-ai-close" aria-label="Close">&times;</button>
+              <h3><span class="ai-modal-icon">✨</span> ${qt("AI Quiz Generator", "Tạo bộ đề bằng AI")}</h3>
+              <button class="ai-modal-close" id="btn-ai-close" aria-label="${qt("Close", "Đóng")}">&times;</button>
             </div>
             <div class="ai-modal-body">
               <div class="form-group">
-                <label for="ai-deck-title">Deck Title</label>
-                <input type="text" id="ai-deck-title" class="form-group input" placeholder="e.g., Biology 101, SAT Math..." autocomplete="off">
+                <label for="ai-deck-title">${qt("Deck Title", "Tên bộ đề")}</label>
+                <input type="text" id="ai-deck-title" class="form-group input" placeholder="${qt("e.g., Biology 101, SAT Math...", "VD: Sinh học, Toán SAT...")}" autocomplete="off">
               </div>
               <div class="form-group">
-                <label for="ai-quiz-content">Quiz Content</label>
-                <textarea id="ai-quiz-content" class="quiz-textarea glass ai-textarea" placeholder="Paste your Quiz questions and options here..." spellcheck="false"></textarea>
+                <label for="ai-quiz-content">${qt("Quiz Content", "Nội dung câu hỏi")}</label>
+                <textarea id="ai-quiz-content" class="quiz-textarea glass ai-textarea" placeholder="${qt("Paste your Quiz questions and options here...", "Dán câu hỏi và các lựa chọn vào đây...")}" spellcheck="false"></textarea>
               </div>
               <div class="form-group">
-                <label for="ai-quiz-key">Answer Key <span class="ai-label-hint">(Optional — leave blank to let AI solve it)</span></label>
-                <textarea id="ai-quiz-key" class="quiz-textarea glass ai-textarea-key" placeholder="Paste Answer Key here (Optional - Leave blank to let AI solve it)" spellcheck="false"></textarea>
+                <label for="ai-quiz-key">${qt("Answer Key", "Đáp án đúng")} <span class="ai-label-hint">${qt("(Optional — leave blank to let AI solve it)", "(Tùy chọn — để trống để AI giải)")}</span></label>
+                <textarea id="ai-quiz-key" class="quiz-textarea glass ai-textarea-key" placeholder="${qt("Paste Answer Key here (Optional - Leave blank to let AI solve it)", "Dán đáp án vào đây (có thể để trống)")}" spellcheck="false"></textarea>
               </div>
             </div>
             <div class="ai-modal-footer">
-              <span class="ai-footer-hint" id="ai-status-hint">Powered by Gemini</span>
+              <span class="ai-footer-hint" id="ai-status-hint">${qt("Powered by Gemini", "Sử dụng Gemini")}</span>
               <div class="ai-modal-actions">
-                <button class="btn btn-ghost" id="btn-ai-cancel">Cancel</button>
+                <button class="btn btn-ghost" id="btn-ai-cancel">${qt("Cancel", "Hủy")}</button>
                 <button class="btn btn-primary" id="btn-ai-generate-confirm">
-                  <span id="ai-generate-btn-text">⚡ Generate Quiz</span>
+                  <span id="ai-generate-btn-text">${qt("⚡ Generate Quiz", "⚡ Tạo câu hỏi")}</span>
                 </button>
               </div>
             </div>
@@ -533,7 +569,7 @@ D. Local Councils`;
           document.execCommand('copy');
           const fb = _container.querySelector('#hub-quiz-share-feedback');
           if (fb) {
-            fb.textContent = '✓ Link copied to clipboard!';
+            fb.textContent = qt("✓ Link copied to clipboard!", "✓ Đã sao chép liên kết!");
             fb.style.color = 'var(--success)';
             fb.style.textShadow = '0 0 8px rgba(68, 255, 136, 0.5)';
             setTimeout(() => { if (fb) fb.textContent = ''; }, 3000);
@@ -574,7 +610,7 @@ D. Local Councils`;
     const deck = _getDeckById(deckId);
     if (!deck) return;
 
-    if (!confirm(`Delete "${deck.title}"? This cannot be undone.`)) return;
+    if (!confirm(`${qt("Delete ", "Xóa ")}"${deck.title}"? ${qt("This cannot be undone.", "Thao tác này không thể hoàn tác.")}`)) return;
 
     _deleteDeck(deckId);
     _renderLibraryMode();
@@ -593,20 +629,20 @@ D. Local Councils`;
         <!-- Header -->
         <div class="quiz-header-row">
           <button class="btn btn-ghost" id="btn-back-library" style="padding:6px 14px;">
-            ⬅ Back
+            ${qt("⬅ Back", "⬅ Quay lại")}
           </button>
-          <h2 class="section-header" style="margin-bottom:0;">Tạo bộ đề</h2>
-          <span class="quiz-badge">Editor</span>
+          <h2 class="section-header" style="margin-bottom:0;">${qt("Create deck", "Tạo bộ đề")}</h2>
+          <span class="quiz-badge">${qt("Editor", "Soạn bộ đề")}</span>
         </div>
 
         <!-- Deck Title Input -->
         <div class="form-group">
-          <label for="deck-title-input">Deck Title</label>
+          <label for="deck-title-input">${qt("Deck Title", "Tên bộ đề")}</label>
           <input
             type="text"
             id="deck-title-input"
             class="form-group input"
-            placeholder="e.g., IELTS Grammar, History 101, SAT Vocabulary..."
+            placeholder="${qt("e.g., IELTS Grammar, History 101, SAT Vocabulary...", "VD: Ngữ pháp IELTS, Lịch sử...")}"
             autocomplete="off"
           >
         </div>
@@ -618,10 +654,10 @@ D. Local Councils`;
         <div class="quiz-info glass-card">
           <div class="quiz-info-icon">📋</div>
           <div class="quiz-info-text">
-            <p>Paste your quiz text below using the supported format:</p>
-            <code>'Section Title</code> starts a section —
-            <code>*B. answer</code> marks the correct option.
-            Questions are separated by blank lines.
+            <p>${qt("Paste your quiz text below using the supported format:", "Dán nội dung theo định dạng sau:")}</p>
+            <code>'${qt("Section Title", "Tiêu đề phần")}</code> ${qt("starts a section —", "bắt đầu một phần —")}
+            <code>${qt("*B. answer", "*B. đáp án")}</code> ${qt("marks the correct option.", "đánh dấu đáp án đúng.")}
+            ${qt("Questions are separated by blank lines.", "Các câu hỏi cách nhau bằng dòng trống.")}
           </div>
         </div>
 
@@ -629,7 +665,7 @@ D. Local Councils`;
         <textarea
           class="quiz-textarea glass"
           id="quiz-textarea"
-          placeholder="Paste your quiz text here..."
+          placeholder="${qt("Paste your quiz text here...", "Dán nội dung bộ đề vào đây...")}"
           spellcheck="false"
         >${_esc(DEFAULT_TEXT)}</textarea>
 
@@ -639,16 +675,16 @@ D. Local Councils`;
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
               <path d="M2 9l4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            Save Deck
+            ${qt("Save Deck", "Lưu bộ đề")}
           </button>
           <button class="btn btn-ghost" id="hub-quiz-import-file-btn" type="button">
-            📂 Import File
+            ${qt("📂 Import File", "📂 Nhập tệp")}
           </button>
           <button class="btn btn-ghost" id="btn-reset-default">
-            ↺ Load Sample
+            ${qt("↺ Load Sample", "↺ Nạp ví dụ")}
           </button>
           <button class="btn btn-ghost" id="btn-cancel-editor">
-            Cancel
+            ${qt("Cancel", "Hủy")}
           </button>
         </div>
 
@@ -717,7 +753,7 @@ D. Local Councils`;
           } else if (ext === 'docx') {
             text = await _readDocxFile(file);
           } else {
-            _showErrors(['Unsupported file type. Use .txt, .md, or .docx']);
+            _showErrors([qt("Unsupported file type. Use .txt, .md, or .docx", "Không hỗ trợ loại tệp này. Hãy dùng .txt, .md hoặc .docx")]);
             fileInput.value = '';
             return;
           }
@@ -732,10 +768,10 @@ D. Local Councils`;
             titleInput.value = file.name.replace(/\.(txt|md|docx)$/i, '');
           }
 
-          _showToast('File imported: ' + file.name);
+          _showToast(qt("File imported: ", "Đã nhập tệp: ") + file.name);
         } catch (err) {
           console.error('[Quiz] File import failed:', err);
-          _showErrors(['Failed to read file: ' + err.message]);
+          _showErrors([qt("Failed to read file: ", "Không thể đọc tệp: ") + err.message]);
         } finally {
           fileInput.value = ''; // Allow re-importing same file
         }
@@ -761,10 +797,10 @@ D. Local Councils`;
     const errors = [];
 
     if (!title) {
-      errors.push('Please enter a deck title.');
+      errors.push(qt("Please enter a deck title.", "Vui lòng nhập tên bộ đề."));
     }
     if (!rawText) {
-      errors.push('Please paste or type some quiz text.');
+      errors.push(qt("Please paste or type some quiz text.", "Vui lòng nhập hoặc dán nội dung câu hỏi."));
     }
 
     if (errors.length > 0) {
@@ -793,7 +829,7 @@ D. Local Councils`;
       totalQuestions += section.questions.length;
     });
     if (totalQuestions === 0) {
-      _showErrors(['No valid questions found. Check your formatting and try again.']);
+      _showErrors([qt("No valid questions found. Check your formatting and try again.", "Không tìm thấy câu hỏi hợp lệ. Kiểm tra định dạng rồi thử lại.")]);
       return;
     }
 
@@ -824,51 +860,51 @@ D. Local Councils`;
     _container.innerHTML = `
       <div class="tab-content quiz-app">
         <div class="quiz-header-row">
-          <button class="btn btn-ghost" id="btn-back-from-select" style="padding:6px 14px;">← Quay lại</button>
+          <button class="btn btn-ghost" id="btn-back-from-select" style="padding:6px 14px;">${qt("← Back", "← Quay lại")}</button>
           <h2 class="section-header" style="margin-bottom:0;">${_esc(deckTitle)}</h2>
-          <span class="quiz-badge">${totalQuestions} câu</span>
+          <span class="quiz-badge">${totalQuestions} ${qt("questions", "câu")}</span>
         </div>
 
         <div class="mode-select-container">
           <div class="mode-select-card glass-card" id="mode-practice">
             <div class="mode-select-icon">📝</div>
-            <h3>Luyện tập</h3>
-            <p>Chọn đáp án rồi nhấn Kiểm tra để xem phản hồi. Phiên được lưu trên thiết bị.</p>
+            <h3>${qt("Practice", "Luyện tập")}</h3>
+            <p>${qt("Choose an answer, then select Check answer for feedback. Your session is saved on this device.", "Chọn đáp án rồi nhấn Kiểm tra để xem phản hồi. Phiên được lưu trên thiết bị.")}</p>
             <button class="btn btn-primary" id="btn-start-practice" data-mode="practice">
-              ${hasProgress ? (progressData.finished ? 'Xem kết quả' : 'Tiếp tục luyện tập') : 'Bắt đầu luyện tập'}
+              ${hasProgress ? (progressData.finished ? qt("View results", "Xem kết quả") : qt("Resume practice", "Tiếp tục luyện tập")) : qt("Start practice", "Bắt đầu luyện tập")}
             </button>
             ${hasProgress ? `
               <button class="btn btn-ghost" id="btn-restart-practice" style="margin-top: 8px; width: 100%;" data-action="restart">
-                Bắt đầu lại
+                ${qt("Start over", "Bắt đầu lại")}
               </button>
             ` : ''}
           </div>
 
           <div class="mode-select-card glass-card" id="mode-test">
             <div class="mode-select-icon">⏱️</div>
-            <h3>Kiểm tra</h3>
-            <p>Đổi lựa chọn bất cứ lúc nào trước khi nộp. Bài tự nộp khi hết giờ.</p>
+            <h3>${qt("Test", "Kiểm tra")}</h3>
+            <p>${qt("Change your answers until you submit. Timed tests submit automatically when time runs out.", "Đổi lựa chọn bất cứ lúc nào trước khi nộp. Bài tự nộp khi hết giờ.")}</p>
             <div class="mode-test-time">
-              <label for="test-time-input">Giới hạn phút (0 = tự do)</label>
+              <label for="test-time-input">${qt("Time limit in minutes (0 = unlimited)", "Giới hạn phút (0 = tự do)")}</label>
               <input type="number" id="test-time-input" class="form-group input" value="45" min="0" max="180" step="1">
             </div>
-            <button class="btn btn-accent" data-mode="test">Bắt đầu kiểm tra</button>
+            <button class="btn btn-accent" data-mode="test">${qt("Start test", "Bắt đầu kiểm tra")}</button>
           </div>
         </div>
 
-        <details class="sq-settings"><summary>Tùy chọn cho phiên mới</summary>
-        <div class="sq-config"><label>Cách hiển thị <select id="sq-layout-choice"><option value="single">Từng câu</option><option value="list">Danh sách</option></select></label>
-        <label><input id="sq-instant" type="checkbox"> Chấm ngay khi chọn trong luyện tập</label></div>
+        <details class="sq-settings"><summary>${qt("New session options", "Tùy chọn cho phiên mới")}</summary>
+        <div class="sq-config"><label>${qt("Layout", "Cách hiển thị")} <select id="sq-layout-choice"><option value="single">${qt("One question at a time", "Từng câu")}</option><option value="list">${qt("List", "Danh sách")}</option></select></label>
+        <label><input id="sq-instant" type="checkbox"> ${qt("Check answers immediately in practice", "Chấm ngay khi chọn trong luyện tập")}</label></div>
         <div class="mode-shuffle-container glass-card">
           <div class="mode-shuffle-row">
             <div class="mode-shuffle-info">
               <span class="mode-shuffle-icon" aria-hidden="true">🔀</span>
               <div class="mode-shuffle-text">
-                <span class="mode-shuffle-label">Đảo câu hỏi</span>
-                <span class="mode-shuffle-hint">Thay đổi thứ tự câu trong mỗi phần</span>
+                <span class="mode-shuffle-label">${qt("Shuffle questions", "Đảo câu hỏi")}</span>
+                <span class="mode-shuffle-hint">${qt("Randomize question order within each section", "Thay đổi thứ tự câu trong mỗi phần")}</span>
               </div>
             </div>
-            <label class="toggle-switch" title="Toggle shuffle questions">
+            <label class="toggle-switch" title="${qt("Toggle shuffle questions", "Bật/tắt đảo câu hỏi")}">
               <input type="checkbox" id="hub-toggle-shuffle-qs" ${_shuffle ? 'checked' : ''}>
               <span class="toggle-track">
                 <span class="toggle-thumb"></span>
@@ -880,11 +916,11 @@ D. Local Councils`;
             <div class="mode-shuffle-info">
               <span class="mode-shuffle-icon" aria-hidden="true">🔀</span>
               <div class="mode-shuffle-text">
-                <span class="mode-shuffle-label">Đảo đáp án</span>
-                <span class="mode-shuffle-hint">Thay đổi vị trí đáp án trong câu</span>
+                <span class="mode-shuffle-label">${qt("Shuffle answers", "Đảo đáp án")}</span>
+                <span class="mode-shuffle-hint">${qt("Randomize the answers for each question", "Thay đổi vị trí đáp án trong câu")}</span>
               </div>
             </div>
-            <label class="toggle-switch" title="Toggle shuffle answers">
+            <label class="toggle-switch" title="${qt("Toggle shuffle answers", "Bật/tắt đảo đáp án")}">
               <input type="checkbox" id="hub-toggle-shuffle-ans" ${_shuffleAnswers ? 'checked' : ''}>
               <span class="toggle-track">
                 <span class="toggle-thumb"></span>
@@ -897,8 +933,8 @@ D. Local Councils`;
             <div class="mode-shuffle-info">
               <span class="mode-shuffle-icon" aria-hidden="true">📍</span>
               <div class="mode-shuffle-text">
-                <span class="mode-shuffle-label">Phạm vi câu hỏi</span>
-                <span class="mode-shuffle-hint">Chọn câu theo số thứ tự (1-${totalQuestions})</span>
+                <span class="mode-shuffle-label">${qt("Question range", "Phạm vi câu hỏi")}</span>
+                <span class="mode-shuffle-hint">${qt("Select questions by number", "Chọn câu theo số thứ tự")} (1-${totalQuestions})</span>
               </div>
             </div>
             <div class="mode-range-pill" id="mode-range-pill">
@@ -911,9 +947,9 @@ D. Local Councils`;
                 max="${totalQuestions}"
                 step="1"
                 inputmode="numeric"
-                aria-label="Start question number"
+                aria-label="${qt("Start question number", "Số câu bắt đầu")}"
               >
-              <span class="mode-range-separator" aria-hidden="true">to</span>
+              <span class="mode-range-separator" aria-hidden="true">${qt("to", "đến")}</span>
               <input
                 type="number"
                 id="range-end-input"
@@ -923,7 +959,7 @@ D. Local Councils`;
                 max="${totalQuestions}"
                 step="1"
                 inputmode="numeric"
-                aria-label="End question number"
+                aria-label="${qt("End question number", "Số câu kết thúc")}"
               >
             </div>
           </div>
@@ -953,22 +989,22 @@ D. Local Councils`;
       const end = parseInt(endVal, 10);
 
       if (isNaN(start) || isNaN(end)) {
-        alert('Please enter valid numbers for both Start and End, or leave both blank.');
+        alert(qt("Please enter valid numbers for both Start and End, or leave both blank.", "Nhập số bắt đầu và kết thúc hợp lệ, hoặc để trống cả hai."));
         return { valid: false };
       }
 
       if (start < 1 || start > totalQuestions) {
-        alert('Start question must be between 1 and ' + totalQuestions + '.');
+        alert(qt("Start question must be between 1 and ", "Số bắt đầu phải nằm trong khoảng từ 1 đến ") + totalQuestions + '.');
         return { valid: false };
       }
 
       if (end < 1 || end > totalQuestions) {
-        alert('End question must be between 1 and ' + totalQuestions + '.');
+        alert(qt("End question must be between 1 and ", "Số kết thúc phải nằm trong khoảng từ 1 đến ") + totalQuestions + '.');
         return { valid: false };
       }
 
       if (start > end) {
-        alert('Start question cannot be greater than End question.');
+        alert(qt("Start question cannot be greater than End question.", "Số bắt đầu phải nhỏ hơn hoặc bằng số kết thúc."));
         return { valid: false };
       }
 
@@ -1004,7 +1040,7 @@ D. Local Councils`;
 
     if (btnRestartPractice) {
       btnRestartPractice.addEventListener('click', () => {
-        if (!confirm("Thay thế phiên luyện tập đã lưu?")) return;
+        if (!confirm(qt("Replace your saved practice session?", "Thay thế phiên luyện tập đã lưu?"))) return;
         const shuffleQs = _container.querySelector('#hub-toggle-shuffle-qs');
         const shuffleAns = _container.querySelector('#hub-toggle-shuffle-ans');
         _shuffle = shuffleQs ? shuffleQs.checked : false;
@@ -1199,7 +1235,7 @@ D. Local Councils`;
     mappedRow = null;
     highlightMode = false;
     rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
-      q, key: si + '-' + qi, sectionIndex: si, section: s.title || 'Phần ' + (si + 1)
+      q, key: si + '-' + qi, sectionIndex: si, get section() { return s.title || qt("Section ", "Phần ") + (si + 1); }
     })));
     current = 0;
     flags = {};
@@ -1213,7 +1249,7 @@ D. Local Councils`;
     saveMessage = '';
     marks = {};
     try { marks = JSON.parse(localStorage.getItem(markKey()) || '{}') || {}; }
-    catch { markMessage = 'Chưa đọc được highlight trên thiết bị.'; }
+    catch { markMessage = () => qt("Could not load highlights from this device.", "Chưa đọc được highlight trên thiết bị."); }
     deadline = Date.now() + _testTimeLimit * 1000;
   }
 
@@ -1225,12 +1261,12 @@ D. Local Councils`;
         shuffleEnabled: _shuffle, shuffleAnswersEnabled: _shuffleAnswers,
         currentIndex: current, flags, finished, listView, instantGrade, savedAt: Date.now(), version: 2
       }));
-      saveMessage = 'Đã lưu trên thiết bị';
-    } catch { saveMessage = 'Chưa lưu được phiên trên thiết bị'; }
+      saveMessage = () => qt("Saved on this device", "Đã lưu trên thiết bị");
+    } catch { saveMessage = () => qt("Could not save this session on this device", "Chưa lưu được phiên trên thiết bị"); }
   }
 
   function _startPlaySession() {
-    if (!_quizData.sections.some(s => s.questions.length)) return _showToast('Bộ đề chưa có câu hỏi.');
+    if (!_quizData.sections.some(s => s.questions.length)) return _showToast(qt("This deck has no questions.", "Bộ đề chưa có câu hỏi."));
     setupRoom();
     persistPractice();
     _mode = 'play';
@@ -1294,8 +1330,8 @@ D. Local Councils`;
     if (!left) finishRound();
   }
 
-  const statusLabels = { correct: '✓ Đúng', incorrect: '✕ Sai', revealed: '◉ Đã xem đáp án',
-    unanswered: '○ Chưa làm', selected: '● Đã chọn', flagged: '☆ Đánh dấu' };
+  const statusLabels = { get correct() { return qt("✓ Correct", "✓ Đúng"); }, get incorrect() { return qt("✕ Incorrect", "✕ Sai"); }, get revealed() { return qt("◉ Answer revealed", "◉ Đã xem đáp án"); },
+    get unanswered() { return qt("○ Unanswered", "○ Chưa làm"); }, get selected() { return qt("● Selected", "● Đã chọn"); }, get flagged() { return qt("☆ Flag", "☆ Đánh dấu"); } };
 
   function statusOf(key) {
     if (_answeredMap[key]) return _answeredMap[key];
@@ -1334,8 +1370,8 @@ D. Local Councils`;
     const selected = _selectedMap[key];
     const solution = q.options.filter(o => o.isCorrect).map(o => o.letter).join(', ');
     return `<article class="sq-card" id="sq-q-${i}" data-row="${i}" tabindex="-1">
-      <header><span>${_esc(row.section)} · Câu ${i + 1}/${rows.length}</span>
-      <button data-do="flag" aria-pressed="${!!flags[key]}">${flags[key] ? '★ Đã đánh dấu' : '☆ Đánh dấu'}</button></header>
+      <header><span>${_esc(row.section)} · ${qt("Question", "Câu")} ${i + 1}/${rows.length}</span>
+      <button data-do="flag" aria-pressed="${!!flags[key]}">${flags[key] ? qt("★ Flagged", "★ Đã đánh dấu") : qt("☆ Flag", "☆ Đánh dấu")}</button></header>
       <h2 data-field="prompt">${fieldHtml(q, 'prompt', q.text)}</h2>
       <div class="sq-options">${q.options.map(o => {
         const picked = selected === o.letter;
@@ -1345,18 +1381,18 @@ D. Local Councils`;
         return `<${tag} class="sq-option ${outcome}" ${highlightMode ? '' : 'data-do="pick"'} data-letter="${_escAttr(o.letter)}"
           aria-pressed="${picked}" aria-disabled="${graded}"><b>${_esc(o.letter)}</b>
           <span data-field="${_escAttr(field)}">${fieldHtml(q, field, o.text)}</span>
-          <small>${outcome === 'correct' ? '✓ Đúng' : outcome === 'incorrect' ? '✕ Sai' : picked ? '●' : ''}</small></${tag}>`;
+          <small>${outcome === 'correct' ? qt("✓ Correct", "✓ Đúng") : outcome === 'incorrect' ? qt("✕ Incorrect", "✕ Sai") : picked ? '●' : ''}</small></${tag}>`;
       }).join('')}</div>
-      ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · Đáp án ${_esc(solution)}
+      ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · ${qt("Answer", "Đáp án")} ${_esc(solution)}
         ${q.explanation ? `<p data-field="why">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
-      <details class="sq-note"><summary>Ghi chú của tôi${noteFor(q) ? ' •' : ''}</summary>
-        <textarea aria-label="Ghi chú cho câu hỏi" rows="3" maxlength="4000" data-note>${_esc(noteFor(q))}</textarea>
+      <details class="sq-note"><summary>${qt("My notes", "Ghi chú của tôi")}${noteFor(q) ? ' •' : ''}</summary>
+        <textarea aria-label="${qt("Question note", "Ghi chú cho câu hỏi")}" rows="3" maxlength="4000" data-note>${_esc(noteFor(q))}</textarea>
         </details>
       <footer>
-        ${!graded && !_testMode ? `<button data-do="reveal">Xem đáp án</button>
-        ${instantGrade ? '' : `<button class="sq-primary" data-do="grade" ${selected ? '' : 'disabled'}>Kiểm tra</button>`}` : ''}
-        ${!listView && i > 0 ? '<button data-do="prev">Câu trước</button>' : ''}
-        ${!listView && i < rows.length - 1 ? '<button data-do="next">Câu tiếp →</button>' : ''}
+        ${!graded && !_testMode ? `<button data-do="reveal">${qt("Reveal answer", "Xem đáp án")}</button>
+        ${instantGrade ? '' : `<button class="sq-primary" data-do="grade" ${selected ? '' : 'disabled'}>${qt("Check answer", "Kiểm tra")}</button>`}` : ''}
+        ${!listView && i > 0 ? `<button data-do="prev">${qt("Previous question", "Câu trước")}</button>` : ''}
+        ${!listView && i < rows.length - 1 ? `<button data-do="next">${qt("Next question →", "Câu tiếp →")}</button>` : ''}
       </footer></article>`;
   }
 
@@ -1368,15 +1404,15 @@ D. Local Councils`;
 
   function resultsHtml(t) {
     const answered = t.correct + t.incorrect;
-    const accuracy = answered ? Math.round(100 * t.correct / answered) + '%' : 'Chưa có dữ liệu';
-    const groups = [['needs','Tất cả câu cần củng cố'], ['incorrect','Câu sai'], ['revealed','Đã xem đáp án'],
-      ['flagged','Đã đánh dấu'], ['unanswered','Chưa làm']].filter(([g]) => rows.some(r => reviewMatches(r,g)));
-    return `<section class="sq-results" tabindex="-1"><h2>${reviewing ? 'Kết quả lượt ôn' : 'Kết quả lượt đầu'}</h2>
-      <p><strong>${accuracy}</strong> độ chính xác · ${t.correct}/${answered} câu tự trả lời đúng</p>
-      <p>✓ ${t.correct} đúng · ✕ ${t.incorrect} sai · ◉ ${t.revealed} đã xem · ○ ${t.unanswered} chưa làm</p>
-      ${reviewing ? '<button data-do="restore">Về kết quả lượt đầu</button>' : groups.length ? `<select aria-label="Nhóm câu để ôn" data-review-group>
+    const accuracy = answered ? Math.round(100 * t.correct / answered) + '%' : qt("No data yet", "Chưa có dữ liệu");
+    const groups = [['needs',qt("All questions to review", "Tất cả câu cần củng cố")], ['incorrect',qt("Incorrect answers", "Câu sai")], ['revealed',qt("Revealed answers", "Đã xem đáp án")],
+      ['flagged',qt("Flagged", "Đã đánh dấu")], ['unanswered',qt("Unanswered", "Chưa làm")]].filter(([g]) => rows.some(r => reviewMatches(r,g)));
+    return `<section class="sq-results" tabindex="-1"><h2>${reviewing ? qt("Review results", "Kết quả lượt ôn") : qt("First attempt results", "Kết quả lượt đầu")}</h2>
+      <p><strong>${accuracy}</strong> ${qt("accuracy", "độ chính xác")} · ${t.correct}/${answered} ${qt("answered correctly", "câu tự trả lời đúng")}</p>
+      <p>✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")} · ○ ${t.unanswered} ${qt("unanswered", "chưa làm")}</p>
+      ${reviewing ? `<button data-do="restore">${qt("Back to first attempt", "Về kết quả lượt đầu")}</button>` : groups.length ? `<select aria-label="${qt("Questions to review", "Nhóm câu để ôn")}" data-review-group>
         ${groups.map(([g,label]) => `<option value="${g}">${label} (${rows.filter(r => reviewMatches(r,g)).length})</option>`).join('')}</select>
-        <button class="sq-primary" data-do="review">Ôn lại</button>` : ''}</section>`;
+        <button class="sq-primary" data-do="review">${qt("Review", "Ôn lại")}</button>` : ''}</section>`;
   }
 
   function noteFor(q) {
@@ -1396,11 +1432,11 @@ D. Local Councils`;
       });
       const note = noteFor(q);
       if (!note && !excerpts.length) return '';
-      return `<article><button data-do="jump" data-index="${i}">Mở câu ${i+1}</button>
+      return `<article><button data-do="jump" data-index="${i}">${qt("Open question", "Mở câu")} ${i+1}</button>
         ${excerpts.length ? '<ul>' + excerpts.join('') + '</ul>' : ''}
         ${note ? `<p>${_esc(note)}</p>` : ''}</article>`;
     }).join('');
-    return items || '<p>Chọn đoạn văn bản trong một câu để tô màu, hoặc mở Ghi chú của tôi.</p>';
+    return items || `<p>${qt("Select text in a question to highlight it, or open My notes.", "Chọn đoạn văn bản trong một câu để tô màu, hoặc mở Ghi chú của tôi.")}</p>`;
   }
 
   function navigatorHtml() {
@@ -1416,8 +1452,8 @@ D. Local Councils`;
       group.total++;
       if (status === 'correct' || status === 'incorrect' || status === 'selected') group.done++;
       if (navFilter !== 'all' && !reviewMatches(row, navFilter)) return;
-      const label = row.section + ', câu ' + (index + 1) + ', ' + statusLabels[status]
-        + (flags[row.key] ? ', đã đánh dấu' : '');
+      const label = row.section + `, ${qt("question", "câu")} ` + (index + 1) + ', ' + statusLabels[status]
+        + (flags[row.key] ? `, ${qt("flagged", "đã đánh dấu")}` : '');
       group.buttons.push(`<button data-do="jump" data-index="${index}" aria-current="${index === current}" aria-label="${_escAttr(label)}">
         ${index + 1}<small>${statusLabels[status].split(' ')[0]}${flags[row.key] ? '★' : ''}</small></button>`);
     });
@@ -1425,13 +1461,13 @@ D. Local Councils`;
       const range = group.first === group.last ? group.first + 1 : (group.first + 1) + '–' + (group.last + 1);
       const open = expandedSections.has(group.id);
       return `<section class="sq-nav-section"><h3><button type="button" data-do="toggle-section" data-section="${group.id}" aria-expanded="${open}">
-        <span class="sq-nav-heading">${_esc(group.title)}<span class="sq-nav-count">Đã làm ${group.done}/${group.total} câu</span></span><small>Câu ${range}</small></button></h3>
+        <span class="sq-nav-heading">${_esc(group.title)}<span class="sq-nav-count">${qt("Completed", "Đã làm")} ${group.done}/${group.total} ${qt("questions", "câu")}</span></span><small>${qt("Question", "Câu")} ${range}</small></button></h3>
         <div class="sq-grid" ${open ? '' : 'hidden'}>${group.buttons.join('')}</div></section>`;
     }).join('');
-    return `<div class="sq-nav-content"><p class="sq-nav-location">Đang xem <strong>${_esc(rows[current].section)}</strong> · Câu ${current + 1}</p>
-      <label>Lọc câu <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
-      ${statusLabels[f] || 'Tất cả'}</option>`).join('')}</select></label>
-      <div class="sq-nav-groups">${sections || '<p>Không có câu phù hợp.</p>'}</div></div>`;
+    return `<div class="sq-nav-content"><p class="sq-nav-location">${qt("Viewing", "Đang xem")} <strong>${_esc(rows[current].section)}</strong> · ${qt("Question", "Câu")} ${current + 1}</p>
+      <label>${qt("Filter questions", "Lọc câu")} <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
+      ${statusLabels[f] || qt("All", "Tất cả")}</option>`).join('')}</select></label>
+      <div class="sq-nav-groups">${sections || `<p>${qt("No matching questions.", "Không có câu phù hợp.")}</p>`}</div></div>`;
   }
 
   function scrollMapToCurrent(map) {
@@ -1456,26 +1492,26 @@ D. Local Councils`;
     const answered = t.correct + t.incorrect + t.selected;
     const percent = Math.round(100 * answered / Math.max(rows.length,1));
     _container.innerHTML = `<div class="tab-content sq-room">
-      <header class="sq-title"><button data-do="back">← Thư viện</button><h1>${_esc(_currentDeck.title)}</h1>
-      <span>${reviewing ? 'Ôn lại' : _testMode ? 'Kiểm tra' : 'Luyện tập'}</span></header>
-      <section class="sq-hp"><div><strong>ϟ Study HP</strong><span>${answered}/${rows.length} câu ${_testMode && !finished ? 'đã chọn' : 'đã trả lời'} · ${percent}%</span></div>
-      <progress aria-label="Tiến trình làm bài" max="${rows.length}" value="${answered}"></progress>
-      <div class="sq-sub"><span>${_testMode && !finished ? (_testTimeLimit ? 'Còn lại <b data-clock></b>' : 'Không giới hạn thời gian') : `✓ ${t.correct} đúng · ✕ ${t.incorrect} sai · ◉ ${t.revealed} đã xem`}</span>
-      <span role="status">${_esc(markMessage || saveMessage)}</span></div></section>
+      <header class="sq-title"><button data-do="back">${qt("← Library", "← Thư viện")}</button><h1>${_esc(_currentDeck.title)}</h1>
+      <span>${reviewing ? qt("Review", "Ôn lại") : _testMode ? qt("Test", "Kiểm tra") : qt("Practice", "Luyện tập")}</span></header>
+      <section class="sq-hp"><div><strong>ϟ ${qt("Study HP", "HP học tập")}</strong><span>${answered}/${rows.length} ${qt("questions", "câu")} ${_testMode && !finished ? qt("selected", "đã chọn") : qt("answered", "đã trả lời")} · ${percent}%</span></div>
+      <progress aria-label="${qt("Quiz progress", "Tiến trình làm bài")}" max="${rows.length}" value="${answered}"></progress>
+      <div class="sq-sub"><span>${_testMode && !finished ? (_testTimeLimit ? `${qt("Time left", "Còn lại")} <b data-clock></b>` : qt("No time limit", "Không giới hạn thời gian")) : `✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")}`}</span>
+      <span role="status">${_esc(markMessage ? markMessage() : saveMessage ? saveMessage() : "")}</span></div></section>
       ${finished ? resultsHtml(t) : ''}
-      <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? 'Xem từng câu' : 'Xem danh sách'}</button>
-      <button data-do="ink-mode" aria-pressed="${highlightMode}">${highlightMode ? 'Tô chữ đang bật · Tắt' : 'Tô chữ'}</button>
-      <button data-do="notebook">Sổ tay phiên học</button>
-      <button class="sq-map-open" data-do="map">Bản đồ câu hỏi</button>
-      ${undoMark ? '<button data-do="undo">Hoàn tác tô màu</button>' : ''}</div>
+      <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? qt("Single question view", "Xem từng câu") : qt("List view", "Xem danh sách")}</button>
+      <button data-do="ink-mode" aria-pressed="${highlightMode}">${highlightMode ? qt("Highlighting on · Turn off", "Tô chữ đang bật · Tắt") : qt("Highlight text", "Tô chữ")}</button>
+      <button data-do="notebook">${qt("Session notebook", "Sổ tay phiên học")}</button>
+      <button class="sq-map-open" data-do="map">${qt("Question map", "Bản đồ câu hỏi")}</button>
+      ${undoMark ? `<button data-do="undo">${qt("Undo highlight", "Hoàn tác tô màu")}</button>` : ''}</div>
       ${listView ? rows.map(renderQuestion).join('') : renderQuestion(rows[current], current)}
-      <div class="sq-end">${!finished && !_testMode && t.unanswered ? '<button data-do="reveal-all">Xem toàn bộ đáp án</button>' : ''}
-      ${finished && !reviewing ? '<button data-do="retry">Làm lại phiên</button>' : ''}
-      ${!finished ? `<button data-do="finish">${_testMode ? 'Nộp bài' : 'Kết thúc lượt học'}</button>` : ''}
-      ${reviewing && !finished ? '<button data-do="restore">Về kết quả lượt đầu</button>' : ''}</div></section>
-      <aside class="sq-map"><h2>Bản đồ câu hỏi</h2>${navigatorHtml()}</aside></div>
-      <dialog class="sq-sheet sq-nav-sheet" aria-label="Bản đồ câu hỏi"><header><h2>Bản đồ câu hỏi</h2><button data-do="close">Đóng</button></header>${navigatorHtml()}</dialog>
-      <dialog class="sq-sheet sq-notebook" aria-label="Sổ tay phiên học"><header><h2>Sổ tay phiên học</h2><button data-do="close">Đóng</button></header><div></div></dialog></div>`;
+      <div class="sq-end">${!finished && !_testMode && t.unanswered ? `<button data-do="reveal-all">${qt("Reveal all answers", "Xem toàn bộ đáp án")}</button>` : ''}
+      ${finished && !reviewing ? `<button data-do="retry">${qt("Retry session", "Làm lại phiên")}</button>` : ''}
+      ${!finished ? `<button data-do="finish">${_testMode ? qt("Submit test", "Nộp bài") : qt("Finish session", "Kết thúc lượt học")}</button>` : ''}
+      ${reviewing && !finished ? `<button data-do="restore">${qt("Back to first attempt", "Về kết quả lượt đầu")}</button>` : ''}</div></section>
+      <aside class="sq-map"><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2>${navigatorHtml()}</aside></div>
+      <dialog class="sq-sheet sq-nav-sheet" aria-label="${qt("Question map", "Bản đồ câu hỏi")}"><header><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2><button data-do="close">${qt("Close", "Đóng")}</button></header>${navigatorHtml()}</dialog>
+      <dialog class="sq-sheet sq-notebook" aria-label="${qt("Session notebook", "Sổ tay phiên học")}"><header><h2>${qt("Session notebook", "Sổ tay phiên học")}</h2><button data-do="close">${qt("Close", "Đóng")}</button></header><div></div></dialog></div>`;
     const room = _container.querySelector('.sq-room');
     scrollMapToCurrent(room.querySelector('.sq-map'));
     room.addEventListener('click', roomClick);
@@ -1486,7 +1522,7 @@ D. Local Councils`;
       if (e.target.value.trim()) marks[key] = {source:q.text,body:e.target.value};
       else delete marks[key];
       saveMarks();
-      room.querySelector('.sq-sub [role=status]').textContent = markMessage || 'Đã lưu ghi chú';
+      room.querySelector('.sq-sub [role=status]').textContent = markMessage ? markMessage() : qt("Note saved", "Đã lưu ghi chú");
     });
     room.addEventListener('change', e => {
       if (!e.target.matches('[data-filter]')) return;
@@ -1540,7 +1576,7 @@ D. Local Councils`;
       }
       case 'close': btn.closest('dialog').close(); return;
       case 'back':
-        if (_testMode && !finished && !confirm('Thoát bài kiểm tra đang làm?')) return;
+        if (_testMode && !finished && !confirm(qt("Leave this test?", "Thoát bài kiểm tra đang làm?"))) return;
         _stopTestTimer(); activeListeners.abort(); _destroyHighlighter();
         _mode = 'library'; _renderApp(); return;
       case 'flag': flags[row.key] = !flags[row.key]; break;
@@ -1558,18 +1594,18 @@ D. Local Councils`;
       case 'jump': current = Number(btn.dataset.index); break;
       case 'layout': listView = !listView; break;
       case 'retry':
-        if (!confirm('Bắt đầu lượt mới với cùng phạm vi câu hỏi?')) return;
+        if (!confirm(qt("Start a new attempt with the same question range?", "Bắt đầu lượt mới với cùng phạm vi câu hỏi?"))) return;
         _answeredMap = {}; _selectedMap = {};
         return _startPlaySession();
       case 'reveal-all':
-        if (!confirm('Xem đáp án cho tất cả câu còn lại và kết thúc phiên?')) return;
+        if (!confirm(qt("Reveal all remaining answers and finish the session?", "Xem đáp án cho tất cả câu còn lại và kết thúc phiên?"))) return;
         rows.forEach(({key}) => {
           if (!_answeredMap[key]) { _answeredMap[key] = 'revealed'; delete _selectedMap[key]; }
         });
         return finishRound();
       case 'finish': {
         const pending = counts().unanswered;
-        if (pending && !confirm('Còn ' + pending + ' câu chưa làm. Kết thúc lượt này?')) return;
+        if (pending && !confirm(qt("There are ", "Còn ") + pending + qt(" unanswered questions. Finish this attempt?", " câu chưa làm. Kết thúc lượt này?"))) return;
         return finishRound();
       }
       case 'review': {
@@ -1578,7 +1614,7 @@ D. Local Councils`;
         if (!queue.length) return;
         reviewing = { rows, current, flags, answered: _answeredMap, selected: _selectedMap, test: _testMode };
         rows = queue; flags = {}; _answeredMap = {}; _selectedMap = {}; _testMode = false;
-        current = 0; finished = false; navFilter = 'all'; saveMessage = 'Lượt ôn riêng'; break;
+        current = 0; finished = false; navFilter = 'all'; saveMessage = () => qt("Review attempt", "Lượt ôn riêng"); break;
       }
       case 'restore': {
         const original = reviewing;
@@ -1628,13 +1664,13 @@ D. Local Councils`;
 
     if (!overlay) {
       console.warn('[Quiz] Share overlay element (#hub-quiz-share-overlay) not found in DOM');
-      _showToast('Share modal unavailable — please reload the page.');
+      _showToast(qt("Share modal unavailable — please reload the page.", "Không thể mở cửa sổ chia sẻ. Vui lòng tải lại trang."));
       shareBtns.forEach(function (btn) { btn.disabled = false; });
       return;
     }
 
     // Show loading state
-    if (codeDisplay) codeDisplay.textContent = 'GENERATING...';
+    if (codeDisplay) codeDisplay.textContent = qt("GENERATING...", "ĐANG TẠO...");
     if (feedbackEl) feedbackEl.textContent = '';
 
     try {
@@ -1656,21 +1692,21 @@ D. Local Councils`;
       }
     } catch (err) {
       console.warn('[Quiz] Share failed:', err);
-      if (codeDisplay) codeDisplay.textContent = 'ERROR';
+      if (codeDisplay) codeDisplay.textContent = qt("ERROR", "LỖI");
       // Show error in the visible import-status field
       var importStatus = document.getElementById('hub-quiz-import-status');
       if (importStatus) {
-        importStatus.textContent = err.message || 'Failed to share deck. Check your connection.';
+        importStatus.textContent = err.message || qt("Failed to share deck. Check your connection.", "Chưa thể chia sẻ. Hãy kiểm tra kết nối.");
         importStatus.className = 'hub-quiz-import-status hub-quiz-import-status--error';
         setTimeout(function () {
           if (importStatus) importStatus.textContent = '';
         }, 6000);
       }
       if (feedbackEl) {
-        feedbackEl.textContent = err.message || 'Failed to share deck. Check your connection.';
+        feedbackEl.textContent = err.message || qt("Failed to share deck. Check your connection.", "Chưa thể chia sẻ. Hãy kiểm tra kết nối.");
         feedbackEl.style.color = 'var(--danger)';
       }
-      _showToast('Share failed: ' + (err.message || 'Check connection'));
+      _showToast(qt("Share failed: ", "Chia sẻ thất bại: ") + (err.message || qt("Check connection", "Kiểm tra kết nối")));
     } finally {
       // Re-enable share buttons
       shareBtns.forEach(function (btn) { btn.disabled = false; });
@@ -1684,18 +1720,18 @@ D. Local Councils`;
 
     var code = input.value.trim().toUpperCase();
     if (!code || code.length !== 6) {
-      statusEl.textContent = 'Enter a valid 6-character code';
+      statusEl.textContent = qt("Enter a valid 6-character code", "Nhập mã hợp lệ gồm 6 ký tự");
       statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--error';
       return;
     }
 
-    statusEl.textContent = 'Importing...';
+    statusEl.textContent = qt("Importing...", "Đang nhập...");
     statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--loading';
 
     try {
       var deckData = await HubDB.importSharedQuiz(code);
       if (!deckData) {
-        statusEl.textContent = 'Code not found. Check the code and try again.';
+        statusEl.textContent = qt("Code not found. Check the code and try again.", "Không tìm thấy mã. Hãy kiểm tra và thử lại.");
         statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--error';
         return;
       }
@@ -1706,7 +1742,7 @@ D. Local Councils`;
         return d.title.toLowerCase() === deckTitle.toLowerCase();
       });
       if (duplicate) {
-        statusEl.textContent = 'Deck "' + deckTitle + '" already exists in your library.';
+        statusEl.textContent = qt("Deck \"", "Bộ đề \"") + deckTitle + `" ${qt("already exists in your library.", "đã có trong thư viện.")}`;
         statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--error';
         return;
       }
@@ -1722,18 +1758,18 @@ D. Local Councils`;
       _decks.unshift(newDeck);
       _saveDecks({id:newDeck.id,deck:newDeck});
 
-      statusEl.textContent = '✓ Deck imported successfully!';
+      statusEl.textContent = qt("✓ Deck imported successfully!", "✓ Đã nhập bộ đề!");
       statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--success';
 
       // Clear input and re-render library
       input.value = '';
       setTimeout(function () {
         _renderLibraryMode();
-        _showToast('Deck "' + deckTitle + '" imported!');
+        _showToast(qt("Deck \"", "Bộ đề \"") + deckTitle + `"${qt(" imported!", " đã được nhập!")}`);
       }, 800);
     } catch (err) {
       console.error('[Quiz] Import failed:', err.message || err);
-      statusEl.textContent = err.message || 'Network error. Please try again.';
+      statusEl.textContent = err.message || qt("Network error. Please try again.", "Lỗi kết nối. Vui lòng thử lại.");
       statusEl.className = 'hub-quiz-import-status hub-quiz-import-status--error';
     }
   }
@@ -1826,7 +1862,7 @@ D. Local Councils`;
         return d.title.toLowerCase() === (deckData.title || 'Imported Deck').trim().toLowerCase();
       });
       if (duplicate) {
-        _showToast('Deck "' + (deckData.title || 'Imported Deck').trim() + '" already exists in your library.');
+        _showToast(qt("Deck \"", "Bộ đề \"") + (deckData.title || 'Imported Deck').trim() + `" ${qt("already exists in your library.", "đã có trong thư viện.")}`);
         history.replaceState(null, '', window.location.pathname);
         return;
       }
@@ -1845,12 +1881,12 @@ D. Local Councils`;
 
       if (_container) {
         _renderLibraryMode();
-        _showToast('Deck "' + newDeck.title + '" imported from shared link!');
+        _showToast(qt("Deck \"", "Bộ đề \"") + newDeck.title + '" imported from shared link!');
       }
     } catch (err) {
       console.error('[Quiz] URL import failed:', err.message || err);
       history.replaceState(null, '', window.location.pathname);
-      _showToast(err.message || 'Failed to import shared quiz.');
+      _showToast(err.message || qt("Failed to import shared quiz.", "Không thể nhập bộ đề được chia sẻ."));
     }
   }
 
@@ -1858,7 +1894,7 @@ D. Local Councils`;
      HELPER: Get correct option letter for a question
      ========================================================== */
 
-  const inks = { yellow: 'Ý chính', cyan: 'Từ khóa', pink: 'Dễ nhầm', purple: 'Tìm hiểu thêm', green: 'Ví dụ' };
+  const inks = { get yellow() { return qt("Main idea", "Ý chính"); }, get cyan() { return qt("Keyword", "Từ khóa"); }, get pink() { return qt("Easy to confuse", "Dễ nhầm"); }, get purple() { return qt("Explore further", "Tìm hiểu thêm"); }, get green() { return qt("Example", "Ví dụ"); } };
   let palette;
   let selectedRange;
 
@@ -1883,7 +1919,7 @@ D. Local Councils`;
     try {
       localStorage.setItem(markKey(),JSON.stringify(marks));
       markMessage = '';
-    } catch { markMessage = 'Chưa lưu được highlight trên thiết bị'; }
+    } catch { markMessage = () => qt("Could not save highlights on this device", "Chưa lưu được highlight trên thiết bị"); }
   }
 
   function undoHighlight() {
@@ -1933,8 +1969,8 @@ D. Local Councils`;
       palette = document.createElement('div');
       palette.className = 'sq-palette';
       palette.setAttribute('role','toolbar');
-      palette.setAttribute('aria-label','Tô màu đoạn đã chọn');
-      palette.innerHTML = Object.entries(inks).map(([c,name]) => `<button class="sq-${c}" data-ink="${c}" title="${name}" aria-label="${name}">●</button>`).join('') + '<button data-ink="">Xóa</button>';
+      palette.setAttribute('aria-label',qt("Highlight selected text", "Tô màu đoạn đã chọn"));
+      palette.innerHTML = Object.entries(inks).map(([c,name]) => `<button class="sq-${c}" data-ink="${c}" title="${name}" aria-label="${name}">●</button>`).join('') + `<button data-ink="">${qt("Remove", "Xóa")}</button>`;
       document.body.append(palette);
       palette.onpointerdown = e => e.preventDefault();
       palette.onclick = e => { const b = e.target.closest('button'); if (b) applyInk(b.dataset.ink); };
@@ -2070,13 +2106,13 @@ D. Local Councils`;
     })();
 
     if (!apiKey) {
-      if (statusHint) statusHint.textContent = '❌ No API key found. Set it in Settings & Backup.';
+      if (statusHint) statusHint.textContent = qt("❌ No API key found. Set it in Settings & Backup.", "❌ Chưa có khóa API. Hãy thêm khóa trong Cài đặt.");
       return;
     }
 
     _aiGenerating = true;
-    if (statusHint) statusHint.textContent = '⏳ Generating quiz with AI...';
-    if (btnText) btnText.textContent = '⏳ Generating...';
+    if (statusHint) statusHint.textContent = qt("⏳ Generating quiz with AI...", "⏳ Đang tạo câu hỏi bằng AI...");
+    if (btnText) btnText.textContent = qt("⏳ Generating...", "⏳ Đang tạo...");
 
     const prompt = `You are a quiz parser AI. Given raw quiz text and an optional answer key, produce a structured JSON array.
 
@@ -2113,7 +2149,7 @@ ${answerKey || '(empty — solve the questions yourself)'}
 
       if (!response.ok) {
         const err = await response.text();
-        throw new Error('API error ' + response.status + ': ' + err.substring(0, 200));
+        throw new Error(qt('API error ', 'Lỗi API ') + response.status + ': ' + err.substring(0, 200));
       }
 
       const data = await response.json();
@@ -2121,7 +2157,7 @@ ${answerKey || '(empty — solve the questions yourself)'}
         data.candidates[0].content.parts && data.candidates[0].content.parts[0] &&
         data.candidates[0].content.parts[0].text;
 
-      if (!rawText) throw new Error('Empty response from Gemini');
+      if (!rawText) throw new Error(qt("Empty response from Gemini", "Gemini trả về nội dung trống"));
 
       // Strip markdown fences if present
       let jsonStr = rawText.trim();
@@ -2131,7 +2167,7 @@ ${answerKey || '(empty — solve the questions yourself)'}
 
       const questions = JSON.parse(jsonStr);
       if (!Array.isArray(questions) || questions.length === 0) {
-        throw new Error('AI did not return a valid question array');
+        throw new Error(qt("AI did not return a valid question array", "AI trả về danh sách câu hỏi chưa hợp lệ"));
       }
 
       // Build a single-section deck from the AI response
@@ -2149,10 +2185,10 @@ ${answerKey || '(empty — solve the questions yourself)'}
 
     } catch (err) {
       console.warn('[Quiz AI]', err);
-      if (statusHint) statusHint.textContent = '❌ ' + (err.message || 'Generation failed');
+      if (statusHint) statusHint.textContent = '❌ ' + (err.message || qt("Generation failed", "Tạo câu hỏi thất bại"));
     } finally {
       _aiGenerating = false;
-      if (btnText) btnText.textContent = '⚡ Generate Quiz';
+      if (btnText) btnText.textContent = qt("⚡ Generate Quiz", "⚡ Tạo câu hỏi");
     }
   }
 
@@ -2169,7 +2205,7 @@ ${answerKey || '(empty — solve the questions yourself)'}
     return new Promise(function (resolve, reject) {
       var reader = new FileReader();
       reader.onload = function (e) { resolve(e.target.result); };
-      reader.onerror = function () { reject(new Error('Failed to read file: ' + file.name)); };
+      reader.onerror = function () { reject(new Error(qt("Failed to read file: ", "Không thể đọc tệp: ") + file.name)); };
       reader.readAsText(file);
     });
   }
@@ -2183,7 +2219,7 @@ ${answerKey || '(empty — solve the questions yourself)'}
   function _readDocxFile(file) {
     return new Promise(function (resolve, reject) {
       if (typeof mammoth === 'undefined') {
-        reject(new Error('Mammoth.js library is not loaded. Cannot parse .docx files.'));
+        reject(new Error(qt('The document reader could not load. Try again.', 'Chưa tải được công cụ đọc tài liệu. Vui lòng thử lại.')));
         return;
       }
 
@@ -2191,9 +2227,9 @@ ${answerKey || '(empty — solve the questions yourself)'}
       reader.onload = function (e) {
         mammoth.extractRawText({ arrayBuffer: e.target.result })
           .then(function (result) { resolve(result.value); })
-          .catch(function (err) { reject(new Error('Failed to parse .docx: ' + (err.message || err))); });
+          .catch(function (err) { reject(new Error(qt('Failed to parse .docx: ', 'Không thể đọc nội dung .docx: ') + (err.message || err))); });
       };
-      reader.onerror = function () { reject(new Error('Failed to read file: ' + file.name)); };
+      reader.onerror = function () { reject(new Error(qt("Failed to read file: ", "Không thể đọc tệp: ") + file.name)); };
       reader.readAsArrayBuffer(file);
     });
   }
@@ -2320,7 +2356,7 @@ function parseQuizText(rawText) {
       } else {
         const preview = block[0] ? block[0].substring(0, 40) : '(empty)';
         errors.push(
-          `Skipped invalid question block in "${section.title}": "${preview}..." — no correct answer (*) found.`
+          `${qt("Skipped invalid question block in", "Đã bỏ qua câu không hợp lệ trong phần")} "${section.title}": "${preview}..." — ${qt("no correct answer (*) found.", "chưa đánh dấu đáp án đúng bằng *.")}`
         );
         console.warn('[Quiz Parser] Skipped invalid block:', block);
       }
