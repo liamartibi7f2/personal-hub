@@ -1,0 +1,255 @@
+/* Attempt Vault. Keep the shared quiz palette and scope all layout to .qh-app.
+   Only the toolbar uses glass; long lists stay on solid surfaces. */
+.qh-app {
+  --vault-ink: #eefaff;
+  --vault-input: #111923;
+  --vault-hero: linear-gradient(113deg, #172c3a, #101722 78%);
+  --vault-glass: #13232f;
+  --vault-glass-tint: #13232fba;
+  --vault-edge: 1px solid var(--sq-line);
+  --vault-display: var(--font-mono, monospace);
+  --vault-title-weight: 650;
+  width: 100%;
+  max-width: 70rem;
+  gap: clamp(.85rem, 2vw, 1.3rem);
+  color: var(--vault-ink);
+}
+.qh-app .quiz-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "back badge" "title title";
+  gap: .6rem 1rem;
+  min-width: 0;
+  padding: clamp(.9rem, 2.6vw, 1.5rem);
+  background: var(--vault-hero);
+  border: var(--vault-edge);
+  border-radius: var(--sq-corner);
+}
+.qh-app #qh-back {
+  grid-area: back;
+  justify-self: start;
+  min-height: 44px;
+  color: var(--vault-ink);
+  background: var(--vault-input);
+  border: var(--vault-edge);
+  border-radius: var(--sq-control-corner);
+}
+.qh-app #qh-back:hover { color: var(--sq-accent); border-color: var(--sq-accent); }
+.qh-app .quiz-header-row .section-header {
+  grid-area: title;
+  min-width: 0;
+  margin: 0;
+  color: var(--vault-ink);
+  font: var(--vault-title-weight) clamp(1.45rem, 4vw, 2.5rem)/1.15 var(--vault-display);
+  letter-spacing: -.025em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.qh-app #qh-badge {
+  grid-area: badge;
+  justify-self: end;
+  color: var(--sq-accent);
+  background: var(--vault-input);
+  border: 1px solid var(--sq-accent);
+  border-radius: var(--sq-control-corner);
+  padding: .28rem .55rem;
+  font-size: .7rem;
+}
+.qh-app .qh-note { margin: 0; padding-inline: .2rem; max-width: 68ch; }
+.qh-app :is(.qh-stats, .qh-toolbar) { margin: 0; }
+.qh-app .qh-stat { justify-content: start; gap: .22rem; }
+.qh-app .qh-stat-value { font-family: var(--vault-display); }
+.qh-app .qh-stat-label, .qh-app .qh-field {
+  font-size: .77rem;
+  font-weight: 600;
+  letter-spacing: .015em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.qh-app .qh-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  align-items: end;
+  padding: clamp(.8rem, 2vw, 1rem);
+  background: var(--vault-glass);
+}
+.qh-app .qh-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--vault-ink);
+  background: var(--vault-input);
+  font-size: 1rem;
+}
+.qh-app .qh-field input::placeholder { color: var(--sq-muted); opacity: 1; }
+.qh-app .qh-clear { grid-column: 3 / -1; justify-self: end; margin: 0; }
+.qh-app .qh-btn { min-height: 44px; max-width: 100%; white-space: normal; }
+.qh-app .qh-btn:not(.qh-btn-primary) { color: var(--vault-ink); }
+.qh-app .qh-btn:not(.qh-btn-primary):hover:not(:disabled) { color: var(--sq-accent); }
+.qh-app .qh-btn-danger:hover:not(:disabled) { color: var(--sq-bad); }
+.qh-app :is(button, input, select):focus-visible {
+  outline: 2px solid var(--sq-accent);
+  outline-offset: 2px;
+}
+.qh-app .qh-card { min-width: 0; transition: border-color .15s ease; }
+.qh-app .qh-card:hover { transform: none; }
+.qh-app .qh-card .qh-chips li { white-space: normal; }
+.qh-app .qh-tag { white-space: normal; overflow-wrap: anywhere; }
+.qh-app .qh-score { font-family: var(--vault-display); }
+.qh-app .qh-empty {
+  margin: 0;
+  padding: clamp(1.3rem, 4vw, 2.5rem) 1rem;
+  color: var(--vault-ink);
+  background: var(--sq-panel);
+  border: 1px dashed var(--sq-line);
+  border-radius: var(--sq-corner);
+}
+.qh-app .qh-empty .empty-state-icon { opacity: .85; }
+.qh-app .qh-empty h3 { color: var(--vault-ink); }
+.qh-app .qh-empty p { color: var(--sq-muted); }
+.qh-app .qh-dialog {
+  max-height: min(86vh, 52rem);
+  max-height: min(86dvh, 52rem);
+  margin: auto;
+  color: var(--vault-ink);
+}
+.qh-app .qh-dialog .qh-btn { color: var(--vault-ink); }
+.qh-app .qh-dialog .qh-d-info { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.qh-app .qh-dialog .qh-dlg-body { min-height: 0; }
+
+/* Cyberpunk: instrument panel, segmented score bar, square readouts. */
+html[data-theme="cyberpunk"] .qh-app .quiz-header-row {
+  background: repeating-linear-gradient(90deg, #55e9fa12 0 1px, transparent 1px 14px)
+    right .85rem bottom .7rem / min(30%, 8rem) .65rem no-repeat, var(--vault-hero);
+  border-inline-start: 3px solid var(--sq-accent);
+}
+html[data-theme="cyberpunk"] .qh-app .qh-stat { border-block-end: 2px solid var(--sq-track); }
+html[data-theme="cyberpunk"] .qh-app .qh-bar { border-radius: 2px; }
+html[data-theme="cyberpunk"] .qh-app .qh-bar i {
+  background-image: repeating-linear-gradient(90deg, transparent 0 10px, #0e1d2670 10px 12px);
+}
+
+/* Solar Zen: editorial sheet with a continuous statistical ledger. */
+html[data-theme="solar-zen"] .qh-app {
+  --vault-ink: #232645;
+  --vault-input: #fff;
+  --vault-hero: #fbfaff;
+  --vault-glass: #eeedfa;
+  --vault-glass-tint: #eeedfad6;
+  --vault-display: Lora, Georgia, serif;
+  --vault-title-weight: 600;
+  color-scheme: light;
+}
+html[data-theme="solar-zen"] .qh-app .quiz-header-row { border-radius: 14px 14px 0 0; border-block-end: 3px solid var(--sq-accent); }
+html[data-theme="solar-zen"] .qh-app .qh-stats {
+  gap: 1px;
+  border: 1px solid var(--sq-line);
+  background: var(--sq-line);
+  border-radius: var(--sq-corner);
+  overflow: hidden;
+}
+html[data-theme="solar-zen"] .qh-app .qh-stat { border: 0; border-radius: 0; box-shadow: none; }
+html[data-theme="solar-zen"] .qh-app .qh-card { border-inline-start-width: 1px; }
+html[data-theme="solar-zen"] .qh-app .qh-score { border-inline: 0; border-block-start: 0; border-radius: 0; }
+html[data-theme="solar-zen"] .qh-app .qh-dialog::backdrop { background: #2123488a; }
+
+/* Lo-Fi Twilight: a dusk gradient, rounded album slips and pill controls. */
+html[data-theme="lofi-twilight"] .qh-app {
+  --vault-ink: #fbf2ff;
+  --vault-input: #262238;
+  --vault-hero: radial-gradient(ellipse at 84% 0%, #72536e 0%, #3a3452 58%, #292c45 100%);
+  --vault-glass: #332d47;
+  --vault-glass-tint: #332d47bf;
+  --vault-display: Barlow, system-ui, sans-serif;
+  --vault-title-weight: 600;
+}
+html[data-theme="lofi-twilight"] .qh-app .quiz-header-row { border-radius: 2rem 2rem 2rem .55rem; }
+html[data-theme="lofi-twilight"] body:not(.theme-optimized, .perf-lite) .qh-app .quiz-header-row {
+  background: repeating-radial-gradient(circle at calc(100% - 2rem) 100%,
+    transparent 0 9px, #e6c4f826 9px 10px, transparent 10px 15px)
+    right bottom / min(32%, 11rem) 72% no-repeat, var(--vault-hero);
+}
+html[data-theme="lofi-twilight"] .qh-app .qh-stat { border-radius: 1.1rem 1.1rem 1.1rem .35rem; }
+html[data-theme="lofi-twilight"] .qh-app :is(.qh-btn, #qh-badge) { border-radius: 1.4rem; }
+html[data-theme="lofi-twilight"] .qh-app .qh-card { border-inline-start-width: 1px; box-shadow: inset 0 2px var(--qh-tier), var(--sq-shadow); }
+
+/* Ember Noir: brass-framed archive with score tiles stamped like tickets. */
+html[data-theme="ember-noir"] .qh-app {
+  --vault-ink: #fff0dc;
+  --vault-input: #241b15;
+  --vault-hero: linear-gradient(125deg, #3b281b, #231912 78%);
+  --vault-glass: #33261d;
+  --vault-glass-tint: #33261dcc;
+  --vault-display: Georgia, serif;
+  --vault-title-weight: 700;
+}
+html[data-theme="ember-noir"] .qh-app .quiz-header-row { border: 4px double #9f7e57; border-radius: .35rem; }
+html[data-theme="ember-noir"] .qh-app .qh-stat { border-block-start: 3px double #9f7e57; }
+html[data-theme="ember-noir"] .qh-app .qh-toolbar { border-style: double; border-width: 3px; }
+html[data-theme="ember-noir"] .qh-app .qh-score { border-style: dashed; }
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body:not(.theme-optimized, .perf-lite) .qh-app .qh-toolbar {
+    background: var(--vault-glass-tint);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+body.perf-lite .qh-app .quiz-header-row { background: var(--sq-header); }
+body.perf-lite .qh-app :is(.qh-stat, .qh-card, .qh-dialog) { box-shadow: none; }
+body.perf-lite .qh-app .qh-bar i { background-image: none; }
+
+/* Optimize is the existing fifth appearance, not another swatch. */
+html body.theme-optimized .qh-app {
+  --vault-ink: #f1f7f1;
+  --vault-input: #101710;
+  --vault-hero: var(--sq-header);
+  --vault-glass: #111911;
+  --vault-display: var(--font-mono, monospace);
+  --vault-title-weight: 650;
+  --qh-warn: #f2c46b;
+  color-scheme: dark;
+}
+html body.theme-optimized .qh-app .qh-dialog { --qh-warn: inherit; }
+html body.theme-optimized .qh-app .quiz-header-row {
+  background: var(--sq-header);
+  border: var(--vault-edge);
+  border-block-start: 2px solid var(--sq-accent);
+  border-radius: 2px;
+}
+html body.theme-optimized .qh-app :is(.qh-toolbar, .qh-stats, .qh-stat, .qh-card, .qh-score, .qh-btn, #qh-badge) { border-radius: 2px; }
+html body.theme-optimized .qh-app .qh-stats { gap: .55rem; border: 0; background: none; overflow: visible; }
+html body.theme-optimized .qh-app :is(.qh-toolbar, .qh-stat, .qh-card) { border: var(--vault-edge); }
+html body.theme-optimized .qh-app .qh-score { border: 1px solid var(--qh-tier); }
+html body.theme-optimized .qh-app .qh-bar i { background-image: none; }
+html body.theme-optimized .qh-app :is(.qh-card, .qh-stat, .qh-dialog, .qh-toolbar) {
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: none;
+}
+html body.theme-optimized .qh-app .qh-dialog::backdrop { background: #000b; }
+
+@media (max-width: 720px) {
+  .qh-app .qh-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qh-app .qh-clear { grid-column: 1 / -1; }
+}
+@media (min-width: 460px) {
+  html body.theme-optimized .qh-app .quiz-header-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "back title badge";
+    padding: .65rem .8rem;
+  }
+  html body.theme-optimized .qh-app .quiz-header-row .section-header {
+    font-size: clamp(1.05rem, 3.2vw, 1.45rem);
+  }
+}
+@media (max-width: 380px) {
+  .qh-app .qh-card { grid-template-columns: minmax(0, 1fr); }
+  .qh-app .qh-card .qh-score { justify-self: start; }
+  .qh-app .qh-dlg-body, .qh-app .qh-dlg-head { padding-inline: .75rem; }
+  .qh-app .qh-stat { padding-inline: .65rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qh-app :is(.qh-card, .qh-btn, #qh-back) { animation: none; transition: none; }
+}
