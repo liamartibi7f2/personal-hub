@@ -1360,11 +1360,11 @@ D. Local Councils`;
     }));
   }
 
-  let highlightMode = false;
+  let showMyHighlights = false;
   function setupRoom() {
     expandedSections.clear();
     mappedRow = null;
-    highlightMode = false;
+    showMyHighlights = false;
     rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
       q, key: si + '-' + qi, sectionIndex: si, get section() { return s.title || qt("Section ", "Phần ") + (si + 1); }
     })));
@@ -1571,11 +1571,10 @@ D. Local Councils`;
         const picked = selected === o.letter;
         const field = 'option-' + o.studyId;
         const outcome = graded && o.isCorrect ? 'correct' : graded && picked ? 'incorrect' : '';
-        const tag = highlightMode ? "div" : "button";
-        return `<${tag} class="sq-option ${outcome}" ${highlightMode ? '' : 'data-do="pick"'} data-letter="${_escAttr(o.letter)}"
+        return `<button type="button" class="sq-option ${outcome}" data-do="pick" data-letter="${_escAttr(o.letter)}"
           aria-pressed="${picked}" aria-disabled="${graded}"><b>${_esc(o.letter)}</b>
           <span data-field="${_escAttr(field)}">${fieldHtml(q, field, o.text)}</span>
-          <small>${outcome === 'correct' ? qt("✓ Correct", "✓ Đúng") : outcome === 'incorrect' ? qt("✕ Incorrect", "✕ Sai") : picked ? '●' : ''}</small></${tag}>`;
+          <small>${outcome === 'correct' ? qt("✓ Correct", "✓ Đúng") : outcome === 'incorrect' ? qt("✕ Incorrect", "✕ Sai") : picked ? '●' : ''}</small></button>`;
       }).join('')}</div>
       ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · ${qt("Answer", "Đáp án")} ${_esc(solution)}
         ${q.explanation ? `<p data-field="why">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
@@ -1640,8 +1639,10 @@ D. Local Councils`;
       const excerpts = entries.flatMap(([field,raw]) => {
         const entry = marks[fieldKey(q,field)];
         if (!entry || entry.text !== plain(raw)) return [];
-        return entry.parts.filter(p => Object.hasOwn(inks,p.color)).map(p =>
-          `<li><mark class="sq-ink sq-${p.color}">${_esc(entry.text.slice(p.start,p.end))}</mark></li>`);
+        return entry.parts.filter(p => Object.hasOwn(inks,p.color)).map(p => {
+          const excerpt = _esc(entry.text.slice(p.start,p.end));
+          return showMyHighlights ? `<li><mark class="sq-ink sq-${p.color}">${excerpt}</mark></li>` : `<li>${excerpt}</li>`;
+        });
       });
       const note = noteFor(q);
       if (!note && !excerpts.length) return '';
@@ -1713,10 +1714,10 @@ D. Local Councils`;
       <span role="status">${_esc(markMessage ? markMessage() : saveMessage ? saveMessage() : "")}</span></div></section>
       ${finished ? resultsHtml(t) : ''}
       <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? qt("Single question view", "Xem từng câu") : qt("List view", "Xem danh sách")}</button>
-      <button data-do="ink-mode" aria-pressed="${highlightMode}">${highlightMode ? qt("Highlighting on · Turn off", "Tô chữ đang bật · Tắt") : qt("Highlight text", "Tô chữ")}</button>
+      <button data-do="ink-mode" aria-label="${qt("My highlights", "Phần tô màu của tôi")}" aria-pressed="${showMyHighlights}">${showMyHighlights ? qt("Hide my highlights", "Ẩn phần tôi tô màu") : qt("Show my highlights", "Hiện phần tôi tô màu")}</button>
       <button data-do="notebook">${qt("Session notebook", "Sổ tay phiên học")}</button>
       <button class="sq-map-open" data-do="map">${qt("Question map", "Bản đồ câu hỏi")}</button>
-      ${undoMark ? `<button data-do="undo">${qt("Undo highlight", "Hoàn tác tô màu")}</button>` : ''}</div>
+      ${showMyHighlights && undoMark ? `<button data-do="undo">${qt("Undo highlight", "Hoàn tác tô màu")}</button>` : ''}</div>
       ${listView ? rows.map(renderQuestion).join('') : renderQuestion(rows[current], current)}
       <div class="sq-end">${!finished && !_testMode && t.unanswered ? `<button data-do="reveal-all">${qt("Reveal all answers", "Xem toàn bộ đáp án")}</button>` : ''}
       ${finished && !reviewing ? `<button data-do="retry">${qt("Retry session", "Làm lại phiên")}</button>` : ''}
@@ -1764,7 +1765,12 @@ D. Local Councils`;
     if (action === 'pick' && event.detail && window.getSelection()?.toString().trim()) return;
     const dialog = _container.querySelector('dialog');
     switch (action) {
-      case 'ink-mode': highlightMode = !highlightMode; break;
+      case 'ink-mode':
+        // Visibility is presentation-only: never save, clear or regrade an answer here.
+        showMyHighlights = !showMyHighlights;
+        _renderPlayMode();
+        _container.querySelector('[data-do="ink-mode"]')?.focus({preventScroll:true});
+        return;
       case 'toggle-section': {
         const id = Number(btn.dataset.section);
         const open = !expandedSections.has(id);
@@ -2351,6 +2357,7 @@ D. Local Councils`;
 
   function fieldHtml(q, field, rawText) {
     const text = plain(rawText);
+    if (!showMyHighlights) return _esc(text);
     const entry = marks[fieldKey(q,field)];
     if (entry?.text !== text || !Array.isArray(entry.parts)) return _esc(text);
     let at = 0, html = '';
@@ -2446,6 +2453,7 @@ D. Local Councils`;
       gesture=null;
     },{capture:true,...options});
     function inspect() {
+      if (!showMyHighlights) return;
       const selection = window.getSelection();
       if (!selection?.rangeCount || selection.isCollapsed) return;
       const r = selection.getRangeAt(0);
@@ -2462,7 +2470,10 @@ D. Local Councils`;
       if (!palette?.contains(e.target)) _destroyHighlighter();
     },options);
     room.addEventListener('click',e => {
-      const mark = e.target.closest('mark');
+      if (!showMyHighlights) return;
+      const mark = e.target.closest('mark.sq-ink');
+      // On a live answer a tap still picks it; select a range to recolor its text.
+      if (mark?.closest('[data-do="pick"][aria-disabled="false"]')) return;
       if (!mark || !fieldOf(mark) || window.getSelection()?.toString()) return;
       e.preventDefault();
       openPalette(fieldOf(mark),Number(mark.dataset.start),Number(mark.dataset.end),mark.getBoundingClientRect());
