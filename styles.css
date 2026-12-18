@@ -27768,3 +27768,20 @@ html[data-theme="solar-zen"] :is(.qh-app, .qh-dialog) { --qh-warn: #8a5600; }
   .qh-app { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .qh-card { transition: none; } .qh-card:hover { transform: none; } }
+/* Practice section review: a compact progress rail and separate one-click action. */
+.sq-nav-review { display:grid; grid-template-columns:minmax(.75rem,1fr) auto; align-items:center; gap:.55rem; margin:.15rem .15rem .25rem 1.05rem; }
+.sq-nav-review progress { display:block; appearance:none; width:100%; height:3px; border:0; border-radius:1rem; background:var(--sq-track); color:var(--sq-accent); }
+.sq-nav-review progress::-webkit-progress-bar { border-radius:inherit; background:var(--sq-track); }
+.sq-nav-review progress::-webkit-progress-value { border-radius:inherit; background:var(--sq-accent); }
+.sq-nav-review progress::-moz-progress-bar { border-radius:inherit; background:var(--sq-accent); }
+.sq-room .sq-nav-review button { display:inline-flex; align-items:center; gap:.38rem; min-height:34px; padding:.25rem .55rem; text-align:start; font-size:.8rem; line-height:1.2; font-weight:650; color:var(--sq-accent); background:var(--sq-panel); }
+.sq-room .sq-nav-review button:hover { color:var(--sq-on-accent); background:var(--sq-accent); border-color:var(--sq-accent); }
+.sq-nav-review button span { font-size:1.1em; }
+.sq-section-review { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.75rem; padding:.8rem 1rem; margin:0 0 1rem; border:1px solid var(--sq-line); border-inline-start:3px solid var(--sq-accent); border-radius:var(--sq-corner); background:var(--sq-header); }
+.sq-section-review-icon { display:grid; place-items:center; width:2.2rem; aspect-ratio:1; border:1px solid var(--sq-line); border-radius:var(--sq-control-corner); color:var(--sq-accent); font-size:1.35rem; }
+.sq-section-review-copy { min-width:0; overflow-wrap:anywhere; }
+.sq-section-review-copy span,.sq-section-review p { color:var(--sq-muted); font-size:.82rem; }
+.sq-section-review h2 { font-size:1rem; line-height:1.35; margin:.13rem 0; }
+.sq-section-review p { margin:0; }
+@media (max-width:780px) { .sq-room .sq-nav-review button { min-height:44px; } }
+@media (max-width:540px) { .sq-section-review { grid-template-columns:auto minmax(0,1fr); } .sq-section-review button { grid-column:2; justify-self:start; min-height:44px; } }

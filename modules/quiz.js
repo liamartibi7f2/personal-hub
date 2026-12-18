@@ -1595,6 +1595,59 @@ D. Local Councils`;
     return group === statusOf(row.key);
   }
 
+  function beginReview(queue, sectionTitle = '') {
+    if (reviewing || !queue.length) return false;
+    // Save the original practice before switching to an isolated answer map.
+    if (!finished) persistPractice();
+    reviewing = {
+      rows, current, flags, answered: _answeredMap, selected: _selectedMap, test: _testMode,
+      finished, navFilter, listView, showMyHighlights, expanded: [...expandedSections],
+      sessionStart, pauseStarted: Date.now(), sectionTitle
+    };
+    rows = queue;
+    current = 0;
+    flags = {};
+    _answeredMap = {};
+    _selectedMap = {};
+    _testMode = false;
+    finished = false;
+    navFilter = 'all';
+    expandedSections.clear();
+    mappedRow = null;
+    saveMessage = () => qt("Separate review round", "Lượt ôn riêng");
+    return true;
+  }
+
+  function restoreReview() {
+    if (!reviewing) return false;
+    const original = reviewing;
+    ({rows, current, flags, finished, navFilter, listView, showMyHighlights} = original);
+    _testMode = original.test;
+    _answeredMap = original.answered;
+    _selectedMap = original.selected;
+    sessionStart = original.sessionStart + (Date.now() - original.pauseStarted);
+    expandedSections.clear();
+    original.expanded.forEach(id => expandedSections.add(id));
+    mappedRow = rows[current];
+    reviewing = null;
+    saveMessage = '';
+    return true;
+  }
+
+  function reviewReturnLabel() {
+    return reviewing?.finished ? qt("Back to first attempt", "Về kết quả lượt đầu") : qt("Resume original practice", "Tiếp tục lượt gốc");
+  }
+
+  function sectionReviewHtml() {
+    if (!reviewing?.sectionTitle) return '';
+    return `<section class="sq-section-review" aria-label="${qt("Section review", "Ôn theo mục")}">
+      <span class="sq-section-review-icon" aria-hidden="true">↻</span>
+      <div class="sq-section-review-copy"><span>${qt("Section review", "Ôn theo mục")} · ${rows.length} ${qt("questions", "câu")}</span>
+        <h2>${_esc(reviewing.sectionTitle)}</h2>
+        <p>${qt("Your original practice stays unchanged.", "Không thay đổi lượt luyện tập gốc.")}</p></div>
+      <button type="button" data-do="restore">${reviewReturnLabel()}</button></section>`;
+  }
+
   function resultsHtml(t) {
     const answered = t.correct + t.incorrect;
     const accuracy = answered ? Math.round(100 * t.correct / answered) + '%' : qt("No data yet", "Chưa có dữ liệu");
@@ -1604,7 +1657,7 @@ D. Local Councils`;
       <p><strong>${accuracy}</strong> ${qt("accuracy", "độ chính xác")} · ${t.correct}/${answered} ${qt("answered correctly", "câu tự trả lời đúng")}</p>
       <p>✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")} · ○ ${t.unanswered} ${qt("unanswered", "chưa làm")}</p>
       ${vaultResultHtml(t)}
-      ${reviewing ? `<button data-do="restore">${qt("Back to first attempt", "Về kết quả lượt đầu")}</button>` : groups.length ? `<select aria-label="${qt("Questions to review", "Nhóm câu để ôn")}" data-review-group>
+      ${reviewing ? `<button data-do="restore">${reviewReturnLabel()}</button>` : groups.length ? `<select aria-label="${qt("Questions to review", "Nhóm câu để ôn")}" data-review-group>
         ${groups.map(([g,label]) => `<option value="${g}">${label} (${rows.filter(r => reviewMatches(r,g)).length})</option>`).join('')}</select>
         <button class="sq-primary" data-do="review">${qt("Review", "Ôn lại")}</button>` : ''}</section>`;
   }
@@ -1676,6 +1729,10 @@ D. Local Councils`;
       const open = expandedSections.has(group.id);
       return `<section class="sq-nav-section"><h3><button type="button" data-do="toggle-section" data-section="${group.id}" aria-expanded="${open}">
         <span class="sq-nav-heading">${_esc(group.title)}<span class="sq-nav-count">${qt("Completed", "Đã làm")} ${group.done}/${group.total} ${qt("questions", "câu")}</span></span><small>${qt("Question", "Câu")} ${range}</small></button></h3>
+        ${!_testMode && !reviewing ? `<div class="sq-nav-review">
+          <progress aria-hidden="true" max="${group.total}" value="${group.done}"></progress>
+          <button type="button" data-do="review-section" data-section="${group.id}" aria-label="${_escAttr(qt("Review section: ", "Ôn mục: ") + group.title)}">
+            <span aria-hidden="true">↻</span> ${qt("Review section", "Ôn mục")}</button></div>` : ''}
         <div class="sq-grid" ${open ? '' : 'hidden'}>${group.buttons.join('')}</div></section>`;
     }).join('');
     return `<div class="sq-nav-content"><p class="sq-nav-location">${qt("Viewing", "Đang xem")} <strong>${_esc(rows[current].section)}</strong> · ${qt("Question", "Câu")} ${current + 1}</p>
@@ -1706,12 +1763,13 @@ D. Local Councils`;
     const answered = t.correct + t.incorrect + t.selected;
     const percent = Math.round(100 * answered / Math.max(rows.length,1));
     _container.innerHTML = `<div class="tab-content sq-room">
-      <header class="sq-title"><button data-do="back">${qt("← Library", "← Thư viện")}</button><h1>${_esc(_currentDeck.title)}</h1>
+      <header class="sq-title"><button data-do="${reviewing ? 'restore' : 'back'}">${reviewing ? '← ' + reviewReturnLabel() : qt("← Library", "← Thư viện")}</button><h1>${_esc(_currentDeck.title)}</h1>
       <span>${reviewing ? qt("Review", "Ôn lại") : _testMode ? qt("Test", "Kiểm tra") : qt("Practice", "Luyện tập")}</span></header>
       <section class="sq-hp"><div><strong>ϟ ${qt("Study HP", "HP học tập")}</strong><span>${answered}/${rows.length} ${qt("questions", "câu")} ${_testMode && !finished ? qt("selected", "đã chọn") : qt("answered", "đã trả lời")} · ${percent}%</span></div>
       <progress aria-label="${qt("Quiz progress", "Tiến trình làm bài")}" max="${rows.length}" value="${answered}"></progress>
       <div class="sq-sub"><span>${_testMode && !finished ? (_testTimeLimit ? `${qt("Time left", "Còn lại")} <b data-clock></b>` : qt("No time limit", "Không giới hạn thời gian")) : `✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")}`}</span>
       <span role="status">${_esc(markMessage ? markMessage() : saveMessage ? saveMessage() : "")}</span></div></section>
+      ${sectionReviewHtml()}
       ${finished ? resultsHtml(t) : ''}
       <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? qt("Single question view", "Xem từng câu") : qt("List view", "Xem danh sách")}</button>
       <button data-do="ink-mode" aria-label="${qt("My highlights", "Phần tô màu của tôi")}" aria-pressed="${showMyHighlights}">${showMyHighlights ? qt("Hide my highlights", "Ẩn phần tôi tô màu") : qt("Show my highlights", "Hiện phần tôi tô màu")}</button>
@@ -1722,8 +1780,8 @@ D. Local Councils`;
       <div class="sq-end">${!finished && !_testMode && t.unanswered ? `<button data-do="reveal-all">${qt("Reveal all answers", "Xem toàn bộ đáp án")}</button>` : ''}
       ${finished && !reviewing ? `<button data-do="retry">${qt("Retry session", "Làm lại phiên")}</button>` : ''}
       ${!finished && !reviewing ? `<button data-do="restart">${qt("Restart attempt", "Làm lại từ đầu")}</button>` : ''}
-      ${!finished ? `<button data-do="finish">${_testMode ? qt("Submit test", "Nộp bài") : qt("Finish session", "Kết thúc lượt học")}</button>` : ''}
-      ${reviewing && !finished ? `<button data-do="restore">${qt("Back to first attempt", "Về kết quả lượt đầu")}</button>` : ''}</div></section>
+      ${!finished ? `<button data-do="finish">${reviewing ? qt("Finish review", "Kết thúc lượt ôn") : _testMode ? qt("Submit test", "Nộp bài") : qt("Finish session", "Kết thúc lượt học")}</button>` : ''}
+      ${reviewing && !finished ? `<button data-do="restore">${reviewReturnLabel()}</button>` : ''}</div></section>
       <aside class="sq-map"><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2>${navigatorHtml()}</aside></div>
       <dialog class="sq-sheet sq-nav-sheet" aria-label="${qt("Question map", "Bản đồ câu hỏi")}"><header><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2><button data-do="close">${qt("Close", "Đóng")}</button></header>${navigatorHtml()}</dialog>
       <dialog class="sq-sheet sq-notebook" aria-label="${qt("Session notebook", "Sổ tay phiên học")}"><header><h2>${qt("Session notebook", "Sổ tay phiên học")}</h2><button data-do="close">${qt("Close", "Đóng")}</button></header><div></div></dialog></div>`;
@@ -1840,19 +1898,19 @@ D. Local Councils`;
         return finishRound();
       }
       case 'review': {
-        const group = _container.querySelector('[data-review-group]').value;
-        const queue = rows.filter(r => reviewMatches(r, group));
-        if (!queue.length) return;
-        reviewing = { rows, current, flags, answered: _answeredMap, selected: _selectedMap, test: _testMode };
-        rows = queue; flags = {}; _answeredMap = {}; _selectedMap = {}; _testMode = false;
-        current = 0; finished = false; navFilter = 'all'; saveMessage = () => qt("Review attempt", "Lượt ôn riêng"); break;
+        const group = _container.querySelector('[data-review-group]')?.value;
+        if (!finished || !beginReview(rows.filter(r => reviewMatches(r, group)))) return;
+        break;
       }
-      case 'restore': {
-        const original = reviewing;
-        rows = original.rows; current = original.current; flags = original.flags; _testMode = original.test;
-        _answeredMap = original.answered; _selectedMap = original.selected; reviewing = null;
-        finished = true; navFilter = 'all'; saveMessage = ''; break;
+      case 'review-section': {
+        if (_testMode || reviewing) return;
+        const queue = rows.filter(r => r.sectionIndex === Number(btn.dataset.section));
+        if (!queue.length || !beginReview(queue, queue[0].section)) return;
+        break;
       }
+      case 'restore':
+        if (!restoreReview()) return;
+        break;
       case 'undo': undoHighlight(); break;
       default: return;
     }
@@ -1860,7 +1918,7 @@ D. Local Councils`;
     _renderPlayMode();
     const target = _container.querySelector('#sq-q-' + current);
     if (action === 'pick') target?.querySelector('[aria-pressed="true"].sq-option')?.focus({preventScroll:true});
-    else if (action === 'jump') target?.focus();
+    else if (['jump','review','review-section','restore'].includes(action)) target?.focus();
     else target?.focus({preventScroll:true});
   }
 
