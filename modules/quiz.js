@@ -1584,8 +1584,8 @@ D. Local Councils`;
       <footer>
         ${!graded && !_testMode ? `<button data-do="reveal">${qt("Reveal answer", "Xem đáp án")}</button>
         ${instantGrade ? '' : `<button class="sq-primary" data-do="grade" ${selected ? '' : 'disabled'}>${qt("Check answer", "Kiểm tra")}</button>`}` : ''}
-        ${!listView && i > 0 ? `<button data-do="prev">${qt("Previous question", "Câu trước")}</button>` : ''}
-        ${!listView && i < rows.length - 1 ? `<button data-do="next">${qt("Next question →", "Câu tiếp →")}</button>` : ''}
+        ${!listView && i > 0 ? `<button data-do="prev" aria-keyshortcuts="ArrowLeft" title="${qt('Shortcut: ', 'Ph\u00edm t\u1eaft: ')}\u2190">${qt("Previous question", "Câu trước")}</button>` : ''}
+        ${!listView && i < rows.length - 1 ? `<button data-do="next" aria-keyshortcuts="ArrowRight" title="${qt('Shortcut: ', 'Ph\u00edm t\u1eaft: ')}\u2192">${qt("Next question →", "Câu tiếp →")}</button>` : ''}
       </footer></article>`;
   }
 
@@ -1809,6 +1809,21 @@ D. Local Councils`;
     initMarks(room);
     if (_testMode && _testTimeLimit && !finished && !_testTimerId) _testTimerId = setInterval(tickTimer,500);
     tickTimer();
+  }
+
+  function handleQuestionShortcut(e, room) {
+    const action = e.key === 'ArrowLeft' ? 'prev' : e.key === 'ArrowRight' ? 'next' : '';
+    if (!action || e.defaultPrevented || e.repeat || e.isComposing ||
+        e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+        _mode !== 'play' || listView || !room.isConnected || !room.getClientRects().length || palette) return;
+    if (e.target.closest?.('input,textarea,select,[role="textbox"],[role="combobox"],[role="slider"]') ||
+        e.target.isContentEditable || document.querySelector('dialog[open],.backup-overlay--visible') ||
+        window.getSelection()?.toString()) return;
+    if (!room.contains(e.target) && e.target !== document.body && e.target !== document.documentElement) return;
+    const button = room.querySelector(`#sq-q-${current} [data-do="${action}"]`);
+    if (!button || button.disabled) return;
+    e.preventDefault();
+    button.click();
   }
 
   function roomClick(event) {
@@ -2537,6 +2552,7 @@ D. Local Councils`;
       openPalette(fieldOf(mark),Number(mark.dataset.start),Number(mark.dataset.end),mark.getBoundingClientRect());
     },{capture:true,...options});
     document.addEventListener('keydown',e => {
+      handleQuestionShortcut(e, room);
       if (e.target.closest?.('input,textarea,select')) return;
       if (e.key === 'Escape' && palette) { _destroyHighlighter(); room.querySelector('.sq-card')?.focus(); }
       if (e.key === 'Tab' && palette && !palette.contains(document.activeElement) && selectedRange) {
