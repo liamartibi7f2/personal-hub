@@ -1788,7 +1788,7 @@ const timeManagementModule = (function () {
     _updatePast();
   }
   function _focusBlock(id) {
-    const n = _el('.hub-tm-block[data-block-id="' + id + '"]');
+    const n = _el('[data-block-id="' + id + '"][tabindex]');
     if (n) n.focus({ preventScroll: true });
   }
 
@@ -2417,24 +2417,28 @@ const timeManagementModule = (function () {
   }
 
   function _mainCol() { return _el('#hub-tm-main-col'); }
-  function _yToMins(y) {
-    const col = _mainCol();
+  function _yToMins(y, column) {
+    const col = column || _mainCol();
     if (!col) return 0;
     return _clamp((y - col.getBoundingClientRect().top) / HOUR_H * 60, 0, DAY_MINS);
   }
 
   function _onPointerDown(e) {
-    if (_view === 'week') { _wkDown(e); return; }
-    if (_view !== 'day' || _drag) return;
+    if ((_view !== 'day' && _view !== 'week') || _drag || _wkd || _ibx) return;
+    const week = _view === 'week';
+    if (week && e.target.closest('.hub-tm-week-block')) { _wkDown(e); return; }
+    const weekCol = week ? e.target.closest('.hub-tm-week-day') : null;
+    if (week && !weekCol) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (!e.target.closest('.hub-tm-main-col') || e.target.closest('.hub-tm-block-delete') || e.target.closest('.hub-tm-block-check') || e.target.closest('.hub-tm-bk-toggle') || e.target.closest('.hub-tm-bk-panel')) return;
+    if ((!week && !e.target.closest('.hub-tm-main-col')) || e.target.closest('.hub-tm-block-delete') || e.target.closest('.hub-tm-block-check') || e.target.closest('.hub-tm-bk-toggle') || e.target.closest('.hub-tm-bk-panel')) return;
     const blockEl = e.target.closest('.hub-tm-block');
     if (blockEl && blockEl.classList.contains('is-open')) return;     // roll the checklist up first, then move / resize
     const block = blockEl ? _blockById(blockEl.getAttribute('data-block-id')) : null;
     if (blockEl && !block) return;
     const grip = e.target.closest('.hub-tm-block-grip');
-    const raw = _yToMins(e.clientY);
+    const raw = _yToMins(e.clientY, weekCol);
     const d = {
+      weekCol: weekCol, date: weekCol ? weekCol.getAttribute('data-date') : _currentDate,
       mode: !block ? 'create' : grip ? (grip.classList.contains('hub-tm-block-grip--top') ? 'resize-top' : 'resize-bottom') : 'move',
       pointerId: e.pointerId, pointerType: e.pointerType,
       x0: e.clientX, y0: e.clientY, lastY: e.clientY, lastX: e.clientX,
@@ -2443,7 +2447,7 @@ const timeManagementModule = (function () {
       bounds: null, active: false, timer: null, scrollTimer: null, ghost: null, cur: null
     };
     if (!block) {
-      d.bounds = _freeBounds(_currentDate, raw);
+      d.bounds = _freeBounds(d.date, raw);
       if (d.bounds[1] - d.bounds[0] < MIN_DUR) return;           // pressed on a gap that is too small
     } else d.bounds = _neighbourBounds(block);
     _drag = d;
@@ -2481,16 +2485,19 @@ const timeManagementModule = (function () {
     if (d.mode === 'create') {
       const tag = _tagOrFallback(_activeTagId);
       const g = document.createElement('div');
-      g.className = 'hub-tm-block hub-tm-block--ghost';
+      g.className = d.weekCol ? 'hub-tm-week-block hub-tm-week-ghost' : 'hub-tm-block hub-tm-block--ghost';
+      g.setAttribute('aria-hidden', 'true');
       g.style.cssText = _tagStyle(tag);
-      g.innerHTML = '<div class="hub-tm-block-body"><span class="hub-tm-block-time"></span><span class="hub-tm-block-title">' + _esc(tag.label) + '</span></div>';
-      _mainCol().appendChild(g);
+      g.innerHTML = d.weekCol
+        ? '<span class="hub-tm-week-block-time"></span><span class="hub-tm-week-block-title">' + _esc(tag.label) + '</span>'
+        : '<div class="hub-tm-block-body"><span class="hub-tm-block-time"></span><span class="hub-tm-block-title">' + _esc(tag.label) + '</span></div>';
+      (d.weekCol || _mainCol()).appendChild(g);
       d.ghost = g;
     } else {
       d.el.classList.add('hub-tm-block--busy');
       if (d.mode === 'move') _sectionEl.classList.add('is-blk-drag');
     }
-    _dgOpen(d);
+    if (!d.weekCol) _dgOpen(d);
     _applyDragAt(d.lastY);
   }
 
@@ -2790,7 +2797,7 @@ const timeManagementModule = (function () {
   function _applyDragAt(clientY) {
     const d = _drag;
     if (!d || !d.active) return;
-    const m = _yToMins(clientY);
+    const m = _yToMins(clientY, d.weekCol);
     let s, e, limited = false;
     if (d.mode === 'create') {
       const lo = Math.min(d.raw0, m), hi = Math.max(d.raw0, m);
@@ -2828,7 +2835,7 @@ const timeManagementModule = (function () {
     if (!n) return;
     n.style.top = Math.round(s / 60 * HOUR_H) + 'px';
     n.style.height = Math.max(18, Math.round((e - s) / 60 * HOUR_H)) + 'px';
-    const lbl = n.querySelector('.hub-tm-block-time');
+    const lbl = n.querySelector(d.weekCol ? '.hub-tm-week-block-time' : '.hub-tm-block-time');
     if (lbl) lbl.textContent = _toTime(s) + ' – ' + _toTime(e);
   }
 
@@ -2868,7 +2875,10 @@ const timeManagementModule = (function () {
     if (d.el) d.el.classList.remove('hub-tm-block--busy', 'hub-tm-block--ibx');
     _wkEnd();
     _clearDrag();
-    if (wasActive) { _suppressClickUntil = performance.now() + 350; _renderDayBlocks(); }
+    if (wasActive) {
+      _suppressClickUntil = performance.now() + 350;
+      if (!d.weekCol) _renderDayBlocks();
+    }
   }
 
   function _onPointerUp(e) {
@@ -2889,7 +2899,7 @@ const timeManagementModule = (function () {
       if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
       const cur = d.cur, mode = d.mode, block = d.block, orig = d.orig;
       _clearDrag();
-      if (mode === 'create') _addBlock(cur.s, cur.e);
+      if (mode === 'create') _addBlock(cur.s, cur.e, d.date);
       else {
         if (cur.s !== orig.s || cur.e !== orig.e) {
           block.startTime = _toTime(cur.s);
@@ -2906,7 +2916,7 @@ const timeManagementModule = (function () {
     // Plain click / tap
     const mode = d.mode, raw = d.raw0, wasTouch = d.pointerType === 'touch';
     _clearDrag();
-    if (mode === 'create' && !wasTouch) {
+    if (mode === 'create' && !wasTouch && !d.weekCol) {
       _suppressClickUntil = performance.now() + 250;
       const b = _freeBounds(_currentDate, raw);
       let s = _snap(raw, 'down');
@@ -2917,16 +2927,16 @@ const timeManagementModule = (function () {
     // click on a block falls through to the 'click' handler → opens details
   }
 
-  function _addBlock(s, e) {
+  function _addBlock(s, e, date) {
     const tag = _tagOrFallback(_activeTagId);
     const b = {
-      id: _newId(), date: _currentDate, tagId: tag.id === FALLBACK_TAG.id ? 'work' : tag.id,
+      id: _newId(), date: date || _currentDate, tagId: tag.id === FALLBACK_TAG.id ? 'work' : tag.id,
       startTime: _toTime(s), endTime: _toTime(e), title: tag.label, subtitle: '', createdAt: Date.now()
     };
     _timeBlocks.push(b);
     _scheduleSave();
-    _renderDayBlocks();
-    _updateSummary();
+    if (_view === 'week') _renderGrid({ scroll: false });
+    else { _renderDayBlocks(); _updateSummary(); }
     _focusBlock(b.id);
     _dropFx(b.id);
     return b;
