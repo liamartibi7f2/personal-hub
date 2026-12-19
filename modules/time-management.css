@@ -1952,7 +1952,7 @@ body.theme-optimized .hub-tm-seg { border-radius: 0; }
 }
 
 /* — Date + view — */
-#time-management .hub-tm-header-center { grid-area: center; justify-content: center; flex-wrap: nowrap; gap: 12px; }
+#time-management .hub-tm-header-center { grid-area: center; min-width: 0; justify-content: center; flex-wrap: wrap; gap: 12px; }
 #time-management .hub-tm-date-selector { min-height: 44px; padding: 4px; gap: 4px; border-radius: calc(var(--tm-r) + 2px); }
 #time-management .hub-tm-date-nav { width: 34px; height: 34px; }
 #time-management .hub-tm-date-selector .hub-tm-btn--primary {
@@ -1963,8 +1963,15 @@ body.theme-optimized .hub-tm-seg { border-radius: 0; }
   border-color: var(--tm-accent-line);
 }
 #time-management .hub-tm-date-selector .hub-tm-btn--primary:hover { background: var(--accent-primary); color: var(--tm-on-accent); box-shadow: none; }
-#time-management .hub-tm-view-switcher { min-height: 44px; padding: 4px; gap: 3px; border-radius: calc(var(--tm-r) + 2px); }
-#time-management .hub-tm-view-btn { min-width: 64px; padding: 0 16px; border-radius: var(--tm-r-sm); letter-spacing: 0.02em; }
+/* Keep all three views together if the date controls need their own row. */
+#time-management .hub-tm-view-switcher {
+  display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 0 0 auto; width: max-content; max-width: 100%; box-sizing: border-box;
+  min-height: 44px; padding: 4px; gap: 3px; border-radius: calc(var(--tm-r) + 2px);
+}
+#time-management .hub-tm-view-btn {
+  min-width: 0; padding: 0 clamp(5px, 1vw, 16px); white-space: nowrap; border-radius: var(--tm-r-sm); letter-spacing: 0.02em;
+}
 #time-management .hub-tm-view-btn[aria-pressed="true"] {
   background: var(--tm-accent-soft);
   color: var(--accent-primary);
@@ -2052,7 +2059,7 @@ body.theme-optimized .hub-tm-seg { border-radius: 0; }
 #time-management .hub-tm-brand .hub-tm-title { overflow: hidden; text-overflow: ellipsis; }
 #time-management .hub-tm-header-right { justify-self: end; }
 
-@container tmhead (max-width: 1400px) {
+@container tmhead (max-width: 1600px) {
   #time-management .hub-tm-header-grid {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "brand right" "center center";
@@ -2076,7 +2083,6 @@ body.theme-optimized .hub-tm-seg { border-radius: 0; }
   #time-management .hub-tm-eyebrow { display: none; }
   #time-management .hub-tm-brand .hub-tm-title { font-size: 1.08rem; }
   #time-management .hub-tm-date-input { width: 122px; }
-  #time-management .hub-tm-view-btn { min-width: 52px; padding: 0 12px; }
 }
 @container tmhead (max-width: 600px) {
   #time-management .hub-tm-header-grid {
@@ -2088,8 +2094,7 @@ body.theme-optimized .hub-tm-seg { border-radius: 0; }
   #time-management .hub-tm-header-right { justify-self: stretch; justify-content: space-between; }
   #time-management .hub-tm-header-center { flex-wrap: wrap; justify-content: stretch; }
   #time-management .hub-tm-header-center .hub-tm-date-selector { flex: 1 1 auto; justify-content: space-between; }
-  #time-management .hub-tm-header-center .hub-tm-view-switcher { flex: 1 1 100%; }
-  #time-management .hub-tm-header-center .hub-tm-view-btn { flex: 1; }
+  #time-management .hub-tm-header-center .hub-tm-view-switcher { width: 100%; }
 }
 /* The original viewport rule shrinks every header button to 36px — re-assert ours */
 @media (max-width: 900px) {
