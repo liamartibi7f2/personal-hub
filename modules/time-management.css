@@ -7130,3 +7130,72 @@ body.theme-optimized .hub-tm-rv-col .hub-tm-rv-focus { box-shadow: none; }
   .hub-tm-fs-rates { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
   .hub-tm-fs-rate span { font-size: 0.54rem; }
 }
+
+/* Time Management workspace: the calendar is primary, tools are disclosure. */
+#time-management .hub-tm-header { z-index: 10; background: var(--bg-elevated); }
+#time-management .hub-tm-header-grid { gap: 8px 18px; padding: 10px 16px; }
+#time-management .hub-tm-brand .hub-tm-title-icon { width: 32px; height: 32px; }
+#time-management .hub-tm-brand .hub-tm-title { white-space: nowrap; font-size: 1.03rem; }
+#time-management .hub-tm-eyebrow { font-size: .69rem; }
+#time-management .hub-tm-header-center { gap: 6px; }
+#time-management .hub-tm-date-selector,
+#time-management .hub-tm-view-switcher { min-height: 36px; padding: 3px; }
+#time-management .hub-tm-view-btn { min-height: 28px; }
+#time-management .hub-tm-header-right { width: auto; gap: 6px; justify-content: flex-end; }
+#time-management .hub-tm-new-task,
+#time-management .hub-tm-inbox-trigger,
+#time-management .hub-tm-more-trigger { gap: 6px; min-height: 36px; height: auto; width: auto; padding: 0 9px; white-space: nowrap; }
+#time-management .hub-tm-inbox-trigger .hub-tm-btn-label { display: inline; }
+#time-management .hub-tm-inbox-trigger .hub-tm-ibx-badge { position: static; }
+#time-management .hub-tm-more { position: relative; flex: 0 0 auto; }
+#time-management .hub-tm-more-trigger { display: grid; place-items: center; min-width: 36px; list-style: none; cursor: pointer; font-size: 1.2rem; }
+#time-management .hub-tm-more-trigger::-webkit-details-marker { display: none; }
+#time-management .hub-tm-more-panel {
+  position: absolute; z-index: 12; top: calc(100% + 5px); right: 0; width: 184px;
+  max-height: 65vh; overflow-y: auto; padding: 5px; border: 1px solid var(--tm-line-strong);
+  border-radius: var(--tm-r); background: var(--bg-elevated); box-shadow: var(--shadow-lg);
+}
+#time-management .hub-tm-more-panel .hub-tm-btn {
+  display: flex; min-height: 36px; width: 100%; justify-content: flex-start;
+  gap: 8px; padding: 0 9px; text-align: left; white-space: nowrap;
+  background: transparent; color: var(--text-primary); box-shadow: none; border: 1px solid transparent;
+}
+#time-management .hub-tm-more-panel .hub-tm-btn:hover,
+#time-management .hub-tm-more-panel .hub-tm-btn:focus-visible { background: var(--tm-accent-soft); border-color: var(--tm-line); }
+#time-management .hub-tm-more-panel .hub-tm-btn-label { display: inline; }
+#time-management .hub-tm-toolbar { row-gap: 6px; padding-block: 5px; }
+#time-management .hub-tm-pulse-waiting { padding-inline-start: 7px; border-inline-start: 1px solid var(--tm-line-strong); }
+#time-management #hub-tm-details-modal {
+  justify-content: flex-end; align-items: stretch; padding: 0;
+  background: rgba(0, 0, 0, .28); backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+#time-management #hub-tm-details-modal .hub-tm-inspector {
+  width: min(455px, 100%); max-height: 100%; align-self: stretch;
+  border-radius: 0; border-width: 0 0 0 1px; clip-path: none;
+}
+#time-management #hub-tm-details-modal .hub-tm-insp-hero { padding: 13px 16px; gap: 7px; }
+#time-management #hub-tm-details-modal .hub-tm-insp-body { padding: 4px 16px; }
+#time-management #hub-tm-details-modal .hub-tm-insp-foot { padding: 10px 12px; flex-wrap: wrap; gap: 6px; }
+#time-management #hub-tm-details-modal .hub-tm-insp-actions { flex-wrap: wrap; gap: 5px; }
+#time-management #hub-tm-details-modal .hub-tm-insp-keys { display: none; }
+#time-management #hub-tm-details-modal [hidden] { display: none; }
+@container tmhead (min-width: 850px) {
+  #time-management .hub-tm-header-grid {
+    grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "brand center right";
+  }
+  #time-management .hub-tm-header-center { justify-content: center; }
+}
+@container tmhead (max-width: 600px) {
+  #time-management .hub-tm-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand right" "center center";
+    padding: 8px; gap: 8px 5px;
+  }
+  #time-management .hub-tm-brand .hub-tm-title-icon { display: none; }
+  #time-management .hub-tm-brand .hub-tm-title { font-size: .9rem; }
+  #time-management .hub-tm-header-right { gap: 4px; }
+  #time-management .hub-tm-inbox-trigger { padding-inline: 6px; }
+  #time-management .hub-tm-header-center .hub-tm-view-switcher { flex: 1 1 100%; }
+}
+@media (max-width: 600px) {
+  #time-management #hub-tm-details-modal .hub-tm-inspector { width: 100%; }
+}
