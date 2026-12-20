@@ -2751,15 +2751,21 @@ const timeManagementModule = (function () {
     }
   }
 
-  /* Week view: a block can only go back to the Inbox (no moving inside the week) */
+  /* Week view: move a block within the calendar or back to the Inbox. */
   function _wkDown(e) {
-    if (_wkd || _drag || _ibx) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (_wkd || _drag || _ibx || e.isPrimary === false || e.button !== 0) return;
     const el = e.target.closest && e.target.closest('.hub-tm-week-block');
-    if (!el) return;
-    const b = _blockById(el.getAttribute('data-block-id'));
+    const col = el && el.closest('.hub-tm-week-day');
+    const b = col && _blockById(el.getAttribute('data-block-id'));
     if (!b) return;
-    const w = { el: el, block: b, pointerId: e.pointerId, pointerType: e.pointerType, x0: e.clientX, y0: e.clientY, active: false, timer: null, bover: null, bchip: null };
+    const s = _toMins(b.startTime), eMin = _toMins(b.endTime);
+    const w = {
+      el: el, block: b, from: { date: b.date, start: b.startTime, end: b.endTime },
+      duration: eMin - s, offset: _yToMins(e.clientY, col) - s,
+      pointerId: e.pointerId, pointerType: e.pointerType, x0: e.clientX, y0: e.clientY,
+      x: e.clientX, y: e.clientY, active: false, timer: null, scrollTimer: null,
+      bover: null, bchip: null, ghost: null, cur: null
+    };
     _wkd = w;
     if (e.pointerType === 'touch') {
       w.timer = setTimeout(function () {
@@ -2771,39 +2777,112 @@ const timeManagementModule = (function () {
   }
   function _wkBegin() {
     const w = _wkd;
-    if (!w) return;
-    try { _el('#hub-tm-grid-scroll').setPointerCapture(w.pointerId); } catch (_) {}
-    w.el.classList.add('hub-tm-block--busy');
+    const sc = _el('#hub-tm-grid-scroll');
+    if (!w || !sc) return;
+    try { sc.setPointerCapture(w.pointerId); } catch (_) {}
+    w.el.classList.add('hub-tm-block--busy', 'hub-tm-week-block--origin');
     _sectionEl.classList.add('is-blk-drag');
+    w.ghost = w.el.cloneNode(true);
+    w.ghost.removeAttribute('data-block-id');
+    w.ghost.removeAttribute('role');
+    w.ghost.removeAttribute('tabindex');
+    w.ghost.removeAttribute('aria-label');
+    w.ghost.setAttribute('aria-hidden', 'true');
+    w.ghost.className = 'hub-tm-week-block hub-tm-week-ghost';
+    w.ghostLabel = w.ghost.querySelector('.hub-tm-week-block-time');
+    _wkTarget(w);
+    w.scrollTimer = setInterval(function () {
+      if (_wkd !== w || !w.cur || w.bover) return;
+      const r = sc.getBoundingClientRect(), edge = 48;
+      const dy = w.y < r.top + edge ? w.y - r.top - edge : w.y > r.bottom - edge ? w.y - r.bottom + edge : 0;
+      if (dy) {
+        const prev = sc.scrollTop;
+        sc.scrollTop += Math.sign(dy) * Math.max(1, Math.ceil(Math.abs(dy) / 5));
+        if (sc.scrollTop !== prev) _wkTarget(w);
+      }
+    }, 16);
+  }
+  function _wkTarget(w) {
+    const inbox = _bdUpdate(w, w.block, w.x, w.y);
+    const el = !inbox && document.elementFromPoint(w.x, w.y);
+    const col = el && el.closest('.hub-tm-week-day');
+    if (!col || !_sectionEl.contains(col) || !(w.duration > 0 && w.duration <= DAY_MINS)) {
+      w.cur = null;
+      w.ghost.remove();
+      return;
+    }
+    const date = col.getAttribute('data-date');
+    const raw = _yToMins(w.y, col) - w.offset;
+    const s = Math.abs(raw - _toMins(w.from.start)) < 0.01
+      ? _toMins(w.from.start)
+      : _clamp(_snap(raw), 0, DAY_MINS - w.duration);
+    const end = s + w.duration;
+    const clash = _overlap(date, s, end, w.block.id);
+    w.cur = { date: date, s: s, end: end, clash: !!clash };
+    if (w.ghost.parentNode !== col) col.appendChild(w.ghost);
+    w.ghost.style.top = Math.round(s / 60 * HOUR_H) + 'px';
+    w.ghost.style.height = Math.max(18, Math.round(w.duration / 60 * HOUR_H)) + 'px';
+    w.ghost.classList.toggle('hub-tm-week-ghost--blocked', !!clash);
+    w.ghostLabel.textContent = _toTime(s) + ' - ' + _toTime(end) + (clash ? ' (busy)' : '');
   }
   function _wkMove(e) {
     const w = _wkd;
     if (!w || e.pointerId !== w.pointerId) return;
+    w.x = e.clientX; w.y = e.clientY;
     if (!w.active) {
-      const dist = Math.hypot(e.clientX - w.x0, e.clientY - w.y0);
+      const dist = Math.hypot(w.x - w.x0, w.y - w.y0);
       if (w.pointerType === 'touch') { if (dist > 8) _wkEnd(); return; }
       if (dist < 4) return;
       w.active = true; _wkBegin();
-    }
-    _bdUpdate(w, w.block, e.clientX, e.clientY);
+    } else _wkTarget(w);
   }
   function _wkUp(e) {
     const w = _wkd;
     if (!w || e.pointerId !== w.pointerId) return;
-    const hit = w.active && !!w.bover, id = w.block.id, was = w.active;
+    if (!w.active) { _wkEnd(); return; }
+    w.x = e.clientX; w.y = e.clientY;
+    _wkTarget(w);
+    const inbox = !!w.bover, cur = w.cur;
     _wkEnd();
-    if (was) _suppressClickUntil = performance.now() + 350;
-    if (hit) _blockToInbox(id);
+    if (inbox) { _blockToInbox(w.block.id); return; }
+    if (!cur) return;
+    const b = _blockById(w.block.id), from = w.from;
+    if (!b || b.date !== from.date || b.startTime !== from.start || b.endTime !== from.end) return;
+    if (cur.clash || _overlap(cur.date, cur.s, cur.end, b.id)) { _toast('That time is taken.'); return; }
+    const start = _toTime(cur.s), end = _toTime(cur.end);
+    if (cur.date === from.date && start === from.start && end === from.end) return;
+    function refresh() {
+      _scheduleSave();
+      _renderGrid({ animate: false, scroll: false });
+      _tlRefresh();
+    }
+    b.date = cur.date; b.startTime = start; b.endTime = end;
+    refresh();
+    _toast('Moved to ' + _dateLabel(_parseDate(cur.date)) + ', ' + start + ' - ' + end, {
+      action: 'Undo',
+      onAction: function () {
+        const current = _blockById(b.id);
+        if (!current || current.date !== cur.date || current.startTime !== start || current.endTime !== end) return;
+        if (_overlap(from.date, _toMins(from.start), _toMins(from.end), current.id)) {
+          _toast("Can't undo - that slot is taken now."); return;
+        }
+        current.date = from.date; current.startTime = from.start; current.endTime = from.end;
+        refresh();
+      }
+    });
   }
   function _wkEnd() {
     const w = _wkd;
     if (!w) return;
+    _wkd = null;
+    if (w.active) _suppressClickUntil = performance.now() + 350;
     if (w.timer) clearTimeout(w.timer);
+    if (w.scrollTimer) clearInterval(w.scrollTimer);
+    if (w.ghost) w.ghost.remove();
     _bdClear(w);
-    w.el.classList.remove('hub-tm-block--busy');
+    w.el.classList.remove('hub-tm-block--busy', 'hub-tm-week-block--origin');
     if (_sectionEl) _sectionEl.classList.remove('is-blk-drag');
     try { _el('#hub-tm-grid-scroll').releasePointerCapture(w.pointerId); } catch (_) {}
-    _wkd = null;
   }
 
   function _applyDragAt(clientY) {

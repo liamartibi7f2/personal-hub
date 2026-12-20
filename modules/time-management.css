@@ -800,6 +800,9 @@ body.theme-optimized .hub-tm-block {
 }
 .hub-tm-week-block:hover { z-index: 4; border-color: var(--tm-c); }
 .hub-tm-week-block.hub-tm-week-ghost { z-index: 5; pointer-events: none; border-style: dashed; opacity: .85; }
+#time-management .hub-tm-week-block--origin { opacity: .4; }
+#time-management .hub-tm-week-block.hub-tm-week-ghost--blocked { border-color: var(--danger, #f87171); color: var(--danger, #f87171); }
+#time-management .hub-tm-week-ghost--blocked .hub-tm-week-block-time { color: inherit; }
 .hub-tm-week-block-time { font: 700 0.58rem/1.2 var(--tm-font-num); color: var(--text-secondary); white-space: nowrap; }
 .hub-tm-week-block-title { font: 700 0.66rem/1.25 var(--tm-font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hub-tm-week-block-title::before { content: var(--tm-title-prefix); color: var(--tm-c); }
