@@ -7494,824 +7494,6 @@ mark.cyber-hl-pink:hover {
 }
 
 /* ==========================================================
-   FOCUS VIBE — Floating Music Player Widget
-   Glassmorphism persistent player for the Personal OS
-   ========================================================== */
-
-/* ----------------------------------------------------------
-   WIDGET CONTAINER
-   Fixed bottom-right, above sidebar but below modals
-   ---------------------------------------------------------- */
-.focus-vibe-widget {
-  position: fixed;
-  bottom: var(--space-xl);
-  right: var(--space-xl);
-  z-index: 150;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  pointer-events: none;
-}
-
-/* Disable transitions during active drag */
-.focus-vibe-widget.dragging,
-.focus-vibe-widget.dragging .focus-vibe-panel,
-.focus-vibe-widget.dragging .focus-vibe-trigger {
-  transition: none !important;
-  cursor: grabbing !important;
-}
-
-/* ----------------------------------------------------------
-   TRIGGER BUTTON (collapsed pill)
-   Hidden by default; shown when .minimized is on widget
-   ---------------------------------------------------------- */
-.focus-vibe-trigger {
-  display: none;
-  pointer-events: auto;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  color: var(--accent-primary);
-  font-size: 1.5rem;
-  cursor: grab;
-  transition: all var(--duration-base) var(--ease-out-expo);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4),
-              0 0 20px rgba(0, 240, 255, 0.12);
-  align-items: center;
-  justify-content: center;
-}
-.focus-vibe-trigger:hover {
-  border-color: var(--accent-primary);
-  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.5),
-              0 0 30px rgba(0, 240, 255, 0.25);
-  transform: scale(1.05);
-}
-.focus-vibe-trigger:active {
-  transform: scale(0.93);
-}
-.trigger-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: triggerPulse 3s ease-in-out infinite;
-}
-@keyframes triggerPulse {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px transparent); }
-  50% { transform: scale(1.15); filter: drop-shadow(0 0 10px rgba(0, 240, 255, 0.5)); }
-}
-
-/* Minimized state — hide panel, show trigger */
-.focus-vibe-widget.minimized .focus-vibe-panel {
-  opacity: 0;
-  transform: translateY(20px) scale(0.92);
-  pointer-events: none;
-  transition: opacity 0.25s var(--ease-out-expo),
-              transform 0.3s var(--ease-out-expo);
-}
-.focus-vibe-widget.minimized .focus-vibe-trigger {
-  display: flex;
-  animation: scaleInTrigger 0.3s var(--ease-out-expo);
-}
-@keyframes scaleInTrigger {
-  from { transform: scale(0.6); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
-}
-
-/* ----------------------------------------------------------
-   EXPANDED GLASS PANEL
-   ---------------------------------------------------------- */
-.focus-vibe-panel {
-  pointer-events: auto;
-  width: 300px;
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--glass-border);
-  padding: var(--space-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5),
-              0 0 40px rgba(0, 240, 255, 0.06);
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  transition: opacity 0.25s var(--ease-out-expo),
-              transform 0.3s var(--ease-out-expo);
-  animation: panelSlideIn 0.35s var(--ease-out-expo);
-}
-@keyframes panelSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* Playing glow on the panel border */
-.focus-vibe-widget.playing .focus-vibe-panel {
-  border-color: rgba(0, 240, 255, 0.15);
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5),
-              0 0 40px rgba(0, 240, 255, 0.08);
-}
-
-/* ----------------------------------------------------------
-   HEADER
-   ---------------------------------------------------------- */
-.focus-vibe-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.focus-vibe-header-left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-.focus-vibe-icon {
-  font-size: 1.1rem;
-}
-.focus-vibe-title {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: 0.03em;
-}
-.focus-vibe-header-actions {
-  display: flex;
-  gap: 4px;
-}
-.focus-vibe-header-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--glass-border);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-}
-.focus-vibe-header-btn:hover {
-  color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.04);
-}
-
-/* ----------------------------------------------------------
-   NOW PLAYING
-   ---------------------------------------------------------- */
-.focus-vibe-now-playing {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: var(--space-xs) 0;
-}
-.now-label {
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-.now-value {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--accent-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: text-shadow var(--duration-base);
-}
-.focus-vibe-widget.playing .now-value {
-  text-shadow: 0 0 12px rgba(0, 240, 255, 0.4);
-}
-
-/* ----------------------------------------------------------
-   NEON AUDIO VISUALIZER
-   Simulated bar visualizer — no Web Audio API needed.
-   ---------------------------------------------------------- */
-.focus-vibe-visualizer {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 36px;
-  padding: 0 2px;
-  opacity: 0;
-  transition: opacity var(--duration-base);
-}
-.focus-vibe-widget.playing .focus-vibe-visualizer {
-  opacity: 1;
-}
-.vibe-bar {
-  flex: 1;
-  min-width: 4px;
-  border-radius: 2px 2px 0 0;
-  transition: height 0.1s ease-in-out;
-}
-.vibe-bar-c {
-  background: linear-gradient(180deg, #00f0ff, rgba(0, 240, 255, 0.5));
-  box-shadow: 0 0 8px rgba(0, 240, 255, 0.5), 0 0 2px rgba(0, 240, 255, 0.3);
-}
-.vibe-bar-p {
-  background: linear-gradient(180deg, #b829ea, rgba(184, 41, 234, 0.5));
-  box-shadow: 0 0 8px rgba(184, 41, 234, 0.5), 0 0 2px rgba(184, 41, 234, 0.3);
-}
-
-/* ----------------------------------------------------------
-   CONTROLS ROW: Play button + Volume
-   ---------------------------------------------------------- */
-.focus-vibe-controls-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-/* Play button */
-.focus-vibe-play-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-full);
-  border: 2px solid var(--accent-primary);
-  background: rgba(0, 240, 255, 0.1);
-  color: var(--accent-primary);
-  font-size: 1.1rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-  box-shadow: 0 0 16px rgba(0, 240, 255, 0.12);
-}
-.focus-vibe-play-btn:hover {
-  background: rgba(0, 240, 255, 0.2);
-  box-shadow: 0 0 24px rgba(0, 240, 255, 0.25);
-  transform: scale(1.05);
-}
-.focus-vibe-play-btn:active {
-  transform: scale(0.92);
-}
-/* Playing state — stronger glow + pulse */
-.focus-vibe-play-btn.playing {
-  box-shadow: 0 0 24px rgba(0, 240, 255, 0.35);
-  animation: playBtnPulse 2s ease-in-out infinite;
-}
-@keyframes playBtnPulse {
-  0%, 100% { box-shadow: 0 0 16px rgba(0, 240, 255, 0.2); }
-  50% { box-shadow: 0 0 32px rgba(0, 240, 255, 0.5), 0 0 48px rgba(0, 240, 255, 0.15); }
-}
-
-/* Next Track button — matches play button with purple accent */
-.focus-vibe-next-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  border: 2px solid var(--accent-secondary);
-  background: rgba(179, 71, 234, 0.1);
-  color: var(--accent-secondary);
-  font-size: 0.95rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-  box-shadow: 0 0 16px rgba(179, 71, 234, 0.12);
-}
-.focus-vibe-next-btn:hover {
-  background: rgba(179, 71, 234, 0.2);
-  box-shadow: 0 0 24px rgba(179, 71, 234, 0.25);
-  transform: scale(1.05);
-}
-.focus-vibe-next-btn:active {
-  transform: scale(0.9);
-}
-
-/* Volume control */
-.focus-vibe-volume-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.vol-icon {
-  font-size: 0.85rem;
-  flex-shrink: 0;
-  color: var(--text-muted);
-}
-.focus-vibe-volume {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 4px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  outline: none;
-  cursor: pointer;
-  transition: background var(--duration-fast);
-}
-.focus-vibe-volume::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--accent-primary);
-  border: 2px solid var(--bg-deep);
-  box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
-  cursor: pointer;
-  transition: all var(--duration-fast);
-}
-.focus-vibe-volume::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
-  box-shadow: 0 0 14px rgba(0, 240, 255, 0.6);
-}
-.focus-vibe-volume::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--accent-primary);
-  border: 2px solid var(--bg-deep);
-  box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
-  cursor: pointer;
-}
-.focus-vibe-volume::-moz-range-track {
-  height: 4px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-/* ----------------------------------------------------------
-   VIBE PILLS
-   ---------------------------------------------------------- */
-.focus-vibe-vibes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.vibe-pill {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-}
-.vibe-pill:hover {
-  border-color: rgba(0, 240, 255, 0.3);
-  color: var(--text-primary);
-  background: rgba(0, 240, 255, 0.06);
-  transform: translateY(-1px);
-}
-.vibe-pill:active {
-  transform: scale(0.95);
-}
-.vibe-pill.active {
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
-  background: rgba(0, 240, 255, 0.1);
-  box-shadow: 0 0 12px rgba(0, 240, 255, 0.15);
-  font-weight: 600;
-}
-
-/* ----------------------------------------------------------
-   CUSTOM URL INPUT
-   ---------------------------------------------------------- */
-.focus-vibe-custom-row {
-  display: flex;
-  gap: 6px;
-  padding-top: 2px;
-}
-.focus-vibe-url-input {
-  flex: 1;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  transition: border-color var(--duration-fast), box-shadow var(--duration-fast);
-  min-width: 0;
-}
-.focus-vibe-url-input:focus {
-  outline: none;
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.1);
-}
-.focus-vibe-url-input::placeholder {
-  color: var(--text-muted);
-  font-size: 0.65rem;
-}
-.focus-vibe-url-input.error {
-  border-color: var(--danger);
-  box-shadow: 0 0 0 3px rgba(255, 68, 102, 0.1);
-}
-.focus-vibe-load-btn {
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--glass-border);
-  background: rgba(0, 240, 255, 0.08);
-  color: var(--accent-primary);
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-}
-.focus-vibe-load-btn:hover {
-  background: rgba(0, 240, 255, 0.18);
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 14px rgba(0, 240, 255, 0.15);
-}
-.focus-vibe-load-btn:active {
-  transform: scale(0.95);
-}
-
-/* ----------------------------------------------------------
-   FOCUS VIBE STUDIO (Module Page)
-   Full-page control panel in the main content area
-   ---------------------------------------------------------- */
-.focus-vibe-studio {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xl);
-  max-width: 680px;
-}
-.studio-title {
-  font-family: var(--font-mono);
-  font-size: 1.6rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-.studio-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  margin-top: -12px;
-}
-.studio-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-.studio-vibe-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-md);
-}
-.studio-vibe-card {
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-lg);
-  text-align: center;
-  transition: all var(--duration-base) var(--ease-out-expo);
-}
-.studio-vibe-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(0, 240, 255, 0.2);
-  box-shadow: 0 8px 32px rgba(0, 240, 255, 0.08);
-}
-.studio-vibe-card.studio-vibe-active {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 24px rgba(0, 240, 255, 0.12);
-  background: rgba(0, 240, 255, 0.06);
-}
-.studio-vibe-card-icon {
-  font-size: 2rem;
-  filter: drop-shadow(0 0 8px rgba(0, 240, 255, 0.2));
-}
-.studio-vibe-card-name {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.studio-vibe-card-status {
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--accent-primary);
-  min-height: 1.2em;
-}
-.studio-custom-row {
-  display: flex;
-  gap: var(--space-sm);
-}
-.studio-url-input {
-  flex: 1;
-  padding: 12px 16px;
-  font-size: 0.82rem;
-}
-.studio-session-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-}
-.studio-session-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.studio-session-label {
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-.studio-session-value {
-  font-family: var(--font-mono);
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--accent-primary);
-}
-.studio-session-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-.studio-main-btn {
-  width: 52px;
-  height: 52px;
-  border-radius: var(--radius-full);
-  border: 2px solid var(--accent-primary);
-  background: rgba(0, 240, 255, 0.1);
-  color: var(--accent-primary);
-  font-size: 1.3rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-  box-shadow: 0 0 20px rgba(0, 240, 255, 0.15);
-}
-.studio-main-btn:hover {
-  background: rgba(0, 240, 255, 0.2);
-  box-shadow: 0 0 32px rgba(0, 240, 255, 0.3);
-  transform: scale(1.05);
-}
-.studio-main-btn:active {
-  transform: scale(0.92);
-}
-.studio-volume-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 140px;
-}
-.studio-volume-wrap span {
-  font-size: 0.9rem;
-  flex-shrink: 0;
-}
-
-/* ----------------------------------------------------------
-   TAG FILTER BAR
-   ---------------------------------------------------------- */
-.studio-tag-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.studio-tag-pill {
-  padding: 6px 14px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-}
-.studio-tag-pill:hover {
-  border-color: rgba(0, 240, 255, 0.3);
-  color: var(--text-primary);
-  background: rgba(0, 240, 255, 0.06);
-  transform: translateY(-1px);
-}
-.studio-tag-pill:active {
-  transform: scale(0.95);
-}
-.studio-tag-pill.active {
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
-  background: rgba(0, 240, 255, 0.1);
-  box-shadow: 0 0 12px rgba(0, 240, 255, 0.15);
-  font-weight: 600;
-}
-.studio-tag-pill-delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 4px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  font-size: 0.5rem;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--text-muted);
-  transition: all var(--duration-fast);
-  vertical-align: middle;
-  flex-shrink: 0;
-}
-.studio-tag-pill-delete:hover {
-  color: #ff4466;
-  background: rgba(255, 68, 102, 0.15);
-}
-
-/* ----------------------------------------------------------
-   VIBE CARD TAGS & DELETE
-   ---------------------------------------------------------- */
-.studio-vibe-card {
-  position: relative;
-}
-.studio-vibe-card-tags {
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  color: var(--text-muted);
-  letter-spacing: 0.03em;
-  line-height: 1.4;
-  min-height: 1.4em;
-}
-.studio-vibe-card-actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  gap: 2px;
-}
-.studio-vibe-card-edit {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  font-size: 0.7rem;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--duration-fast), background var(--duration-fast);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-}
-.studio-vibe-card:hover .studio-vibe-card-edit,
-.studio-vibe-card:focus-within .studio-vibe-card-edit {
-  opacity: 1;
-}
-.studio-vibe-card-edit:hover {
-  background: rgba(0, 240, 255, 0.15);
-}
-.studio-vibe-card-delete {
-  position: static;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  font-size: 0.7rem;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--duration-fast), background var(--duration-fast);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.studio-vibe-card:hover .studio-vibe-card-delete,
-.studio-vibe-card:focus-within .studio-vibe-card-delete {
-  opacity: 1;
-}
-.studio-vibe-card-delete:hover {
-  background: rgba(255, 68, 102, 0.15);
-}
-
-/* ----------------------------------------------------------
-   ADD TO LIBRARY FORM
-   ---------------------------------------------------------- */
-.studio-add-card {
-  padding: var(--space-lg);
-}
-.studio-add-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-.studio-save-btn {
-  margin-top: 4px;
-  padding: 12px 20px;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--accent-primary);
-  background: rgba(0, 240, 255, 0.1);
-  color: var(--accent-primary);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out-expo);
-}
-.studio-save-btn:hover {
-  background: rgba(0, 240, 255, 0.2);
-  box-shadow: 0 0 20px rgba(0, 240, 255, 0.2);
-  transform: translateY(-1px);
-}
-.studio-save-btn:active {
-  transform: scale(0.97);
-}
-
-/* ----------------------------------------------------------
-   EMPTY STATE
-   ---------------------------------------------------------- */
-.studio-vibe-empty {
-  grid-column: 1 / -1;
-  padding: var(--space-xl) var(--space-lg);
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  line-height: 1.6;
-}
-
-/* ----------------------------------------------------------
-   RESPONSIVE: MOBILE
-   ---------------------------------------------------------- */
-@media (max-width: 768px) {
-  .focus-vibe-widget {
-    bottom: calc(var(--dock-height) + var(--space-md));
-    right: var(--space-md);
-  }
-  .focus-vibe-panel {
-    width: 260px;
-    padding: var(--space-sm) var(--space-md);
-  }
-  .focus-vibe-visualizer {
-    height: 28px;
-    gap: 3px;
-  }
-  .focus-vibe-trigger {
-    width: 48px;
-    height: 48px;
-    font-size: 1.2rem;
-  }
-  .studio-vibe-grid {
-    grid-template-columns: 1fr;
-  }
-  .studio-session-card {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-md);
-  }
-  .studio-custom-row {
-    flex-direction: column;
-  }
-  .studio-add-form {
-    gap: var(--space-sm);
-  }
-  .studio-tag-filter {
-    gap: 4px;
-  }
-  .studio-tag-pill {
-    padding: 5px 10px;
-    font-size: 0.6rem;
-  }
-}
-
-/* ==========================================================
    GLOBAL BACKUP / SETTINGS MODAL
    Glassmorphism overlay for data export/import
    ========================================================== */
@@ -8936,17 +8118,7 @@ mark.cyber-hl-pink:hover {
     -webkit-backdrop-filter: none;
   }
 
-  .focus-vibe-panel {
-    background: rgba(18, 18, 30, 0.95);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
 
-  .focus-vibe-trigger {
-    background: rgba(18, 18, 30, 0.93);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
 
   .deck-btn,
   .timer-btn-icon,
@@ -9010,26 +8182,13 @@ mark.cyber-hl-pink:hover {
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
   }
 
-  .focus-vibe-panel {
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-  }
 
-  .focus-vibe-widget.playing .focus-vibe-panel {
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-  }
 
   .backup-modal {
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
   }
 
-  /* Kill multi-shadow triggers */
-  .focus-vibe-trigger {
-    box-shadow: 0 3px 16px rgba(0, 0, 0, 0.45);
-  }
 
-  .focus-vibe-trigger:hover {
-    box-shadow: 0 3px 20px rgba(0, 0, 0, 0.5);
-  }
 
   /* Neat text-glow → simple */
   .text-glow {
@@ -9141,18 +8300,8 @@ mark.cyber-hl-pink:hover {
     box-shadow: 0 0 6px rgba(0, 240, 255, 0.1);
   }
 
-  /* Focus vibe play btn */
-  .focus-vibe-play-btn {
-    box-shadow: 0 0 8px rgba(0, 240, 255, 0.08);
-  }
 
-  .focus-vibe-play-btn:hover {
-    box-shadow: 0 0 12px rgba(0, 240, 255, 0.15);
-  }
 
-  .focus-vibe-play-btn.playing {
-    box-shadow: 0 0 14px rgba(0, 240, 255, 0.2);
-  }
 
   /* Quiz option hover */
   .quiz-option:hover {
@@ -9199,10 +8348,6 @@ mark.cyber-hl-pink:hover {
     filter: drop-shadow(0 0 3px rgba(0, 240, 255, 0.2));
   }
 
-  /* Studio vibe card icon */
-  .studio-vibe-card-icon {
-    filter: drop-shadow(0 0 4px rgba(0, 240, 255, 0.1));
-  }
 
   /* ── 3. HARDWARE ACCELERATION ── */
   .card-3d {
@@ -9220,10 +8365,6 @@ mark.cyber-hl-pink:hover {
     will-change: transform;
   }
 
-  .focus-vibe-panel {
-    transform: translateZ(0);
-    will-change: transform, opacity;
-  }
 
   .tab-content {
     transform: translateZ(0);
@@ -9326,20 +8467,12 @@ mark.cyber-hl-pink:hover {
     transform: none;
   }
 
-  /* Vibe pill */
-  .vibe-pill:hover {
-    transform: none;
-  }
 
-  .vibe-pill:active {
-    transform: none;
-  }
 
   /* Options that use translateY on hover — kill all */
   .glass-card:hover,
   .widget-card:hover,
   .deck-card:hover,
-  .studio-vibe-card:hover,
   .settings-btn:hover,
   .btn-primary:hover,
   .deck-play-btn:hover,
@@ -9492,20 +8625,8 @@ mark.cyber-hl-pink:hover {
   box-shadow: var(--shadow-lg);
 }
 
-[data-theme="solar-zen"] .focus-vibe-panel {
-  background: rgba(255, 255, 255, 0.88);
-  box-shadow: var(--shadow-md);
-}
 
-[data-theme="solar-zen"] .focus-vibe-widget.playing .focus-vibe-panel {
-  border-color: rgba(79, 70, 229, 0.15);
-  box-shadow: var(--shadow-md);
-}
 
-[data-theme="solar-zen"] .focus-vibe-trigger {
-  background: rgba(255, 255, 255, 0.85);
-  box-shadow: var(--shadow-sm);
-}
 
 [data-theme="solar-zen"] .sidebar {
   background: rgba(255, 255, 255, 0.80);
@@ -9669,18 +8790,7 @@ mark.cyber-hl-pink:hover {
   background: rgba(79, 70, 229, 0.3);
 }
 
-/* Vibe pill inactive bg */
-[data-theme="solar-zen"] .vibe-pill {
-  background: rgba(0, 0, 0, 0.03);
-  border-color: rgba(0, 0, 0, 0.08);
-  color: var(--text-secondary);
-}
 
-[data-theme="solar-zen"] .vibe-pill:hover {
-  background: rgba(79, 70, 229, 0.06);
-  border-color: rgba(79, 70, 229, 0.2);
-  color: var(--text-primary);
-}
 
 /* Divider lines */
 [data-theme="solar-zen"] .widget-stat-divider,
@@ -9821,19 +8931,10 @@ mark.cyber-hl-pink:hover {
 /* Stat values: kill heavy text-shadow on light bg */
 [data-theme="solar-zen"] .widget-stat-value--cyan,
 [data-theme="solar-zen"] .widget-stat-value--due.has-due,
-[data-theme="solar-zen"] .stat-value,
-[data-theme="solar-zen"] .now-value,
-[data-theme="solar-zen"] .focus-vibe-widget.playing .now-value {
+[data-theme="solar-zen"] .stat-value {
   text-shadow: none;
 }
 
-/* Visualizer bars (light mode) */
-[data-theme="solar-zen"] .vibe-bar-c {
-  box-shadow: 0 0 10px rgba(79, 70, 229, 0.45), 0 0 3px rgba(79, 70, 229, 0.25);
-}
-[data-theme="solar-zen"] .vibe-bar-p {
-  box-shadow: 0 0 10px rgba(124, 58, 237, 0.45), 0 0 3px rgba(124, 58, 237, 0.25);
-}
 
 /* Timer ring progress glow */
 [data-theme="solar-zen"] .timer-ring-progress {
@@ -9845,33 +8946,18 @@ mark.cyber-hl-pink:hover {
 }
 
 /* Play/study buttons with accent bg */
-[data-theme="solar-zen"] .timer-btn-main,
-[data-theme="solar-zen"] .focus-vibe-play-btn,
-[data-theme="solar-zen"] .studio-main-btn {
+[data-theme="solar-zen"] .timer-btn-main {
   background: rgba(79, 70, 229, 0.08);
   border-color: var(--accent-primary);
   color: var(--accent-primary);
   box-shadow: 0 0 12px rgba(79, 70, 229, 0.08);
 }
 
-[data-theme="solar-zen"] .timer-btn-main:hover,
-[data-theme="solar-zen"] .focus-vibe-play-btn:hover,
-[data-theme="solar-zen"] .studio-main-btn:hover {
+[data-theme="solar-zen"] .timer-btn-main:hover {
   background: rgba(79, 70, 229, 0.15);
   box-shadow: 0 0 20px rgba(79, 70, 229, 0.15);
 }
 
-/* Next button (light mode, violet accent) */
-[data-theme="solar-zen"] .focus-vibe-next-btn {
-  background: rgba(124, 58, 237, 0.08);
-  border-color: var(--accent-secondary);
-  color: var(--accent-secondary);
-  box-shadow: 0 0 12px rgba(124, 58, 237, 0.08);
-}
-[data-theme="solar-zen"] .focus-vibe-next-btn:hover {
-  background: rgba(124, 58, 237, 0.15);
-  box-shadow: 0 0 20px rgba(124, 58, 237, 0.15);
-}
 
 /* Deck play button */
 [data-theme="solar-zen"] .deck-play-btn {
@@ -9896,17 +8982,12 @@ mark.cyber-hl-pink:hover {
 
 /* API key input & hint */
 [data-theme="solar-zen"] .api-key-input,
-[data-theme="solar-zen"] .generate-word-input,
-[data-theme="solar-zen"] .focus-vibe-url-input {
+[data-theme="solar-zen"] .generate-word-input {
   background: rgba(0, 0, 0, 0.03);
   border-color: rgba(0, 0, 0, 0.12);
   color: var(--text-primary);
 }
 
-/* Focus vibe volume slider track */
-[data-theme="solar-zen"] .focus-vibe-volume {
-  background: rgba(0, 0, 0, 0.10);
-}
 
 /* Test sound button light bg */
 [data-theme="solar-zen"] .btn-test-sound {
@@ -9984,49 +9065,8 @@ mark.cyber-hl-pink:hover {
   filter: drop-shadow(0 0 10px rgba(79, 70, 229, 0.12));
 }
 
-/* Studio vibe card icon */
-[data-theme="solar-zen"] .studio-vibe-card-icon {
-  filter: drop-shadow(0 0 4px rgba(79, 70, 229, 0.08));
-}
 
-/* Tag filter pills */
-[data-theme="solar-zen"] .studio-tag-pill {
-  background: rgba(0, 0, 0, 0.03);
-  border-color: rgba(0, 0, 0, 0.08);
-  color: var(--text-secondary);
-}
-[data-theme="solar-zen"] .studio-tag-pill:hover {
-  border-color: rgba(79, 70, 229, 0.3);
-  background: rgba(79, 70, 229, 0.04);
-}
-[data-theme="solar-zen"] .studio-tag-pill.active {
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
-  background: rgba(79, 70, 229, 0.08);
-  box-shadow: 0 0 12px rgba(79, 70, 229, 0.1);
-}
-[data-theme="solar-zen"] .studio-tag-pill-delete {
-  color: var(--text-muted);
-}
-[data-theme="solar-zen"] .studio-tag-pill-delete:hover {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.12);
-}
 
-/* Add form card */
-[data-theme="solar-zen"] .studio-add-card {
-  background: rgba(255, 255, 255, 0.5);
-  border-color: rgba(0, 0, 0, 0.06);
-}
-[data-theme="solar-zen"] .studio-save-btn {
-  background: rgba(79, 70, 229, 0.06);
-  border-color: rgba(79, 70, 229, 0.3);
-  color: var(--accent-primary);
-}
-[data-theme="solar-zen"] .studio-save-btn:hover {
-  background: rgba(79, 70, 229, 0.12);
-  box-shadow: 0 0 20px rgba(79, 70, 229, 0.12);
-}
 
 /* btn-danger hover bg */
 [data-theme="solar-zen"] .btn-danger:hover {
@@ -10112,10 +9152,6 @@ mark.cyber-hl-pink:hover {
   box-shadow: var(--shadow-lg);
 }
 
-[data-theme="lofi-twilight"] .focus-vibe-panel {
-  background: rgba(36, 40, 59, 0.88);
-  box-shadow: var(--shadow-md);
-}
 
 [data-theme="lofi-twilight"] .sidebar {
   background: rgba(36, 40, 59, 0.80);
@@ -10134,8 +9170,7 @@ mark.cyber-hl-pink:hover {
 }
 
 [data-theme="lofi-twilight"] .api-key-input,
-[data-theme="lofi-twilight"] .generate-word-input,
-[data-theme="lofi-twilight"] .focus-vibe-url-input {
+[data-theme="lofi-twilight"] .generate-word-input {
   background: rgba(0, 0, 0, 0.15);
   border-color: rgba(187, 154, 247, 0.12);
   color: var(--text-primary);
@@ -10183,18 +9218,7 @@ mark.cyber-hl-pink:hover {
   color: var(--accent-primary, #bb9af7);
 }
 
-/* Vibe pill with lavender tint */
-[data-theme="lofi-twilight"] .vibe-pill {
-  background: rgba(187, 154, 247, 0.05);
-  border-color: rgba(187, 154, 247, 0.08);
-  color: var(--text-secondary);
-}
 
-[data-theme="lofi-twilight"] .vibe-pill:hover {
-  background: rgba(187, 154, 247, 0.12);
-  border-color: rgba(187, 154, 247, 0.2);
-  color: var(--text-primary);
-}
 
 /* Form inputs focus ring */
 [data-theme="lofi-twilight"] .form-group input:focus,
@@ -13397,53 +12421,7 @@ mark.cyber-hl-pink:hover {
     flex: 1 1 100%;
   }
 
-  /* =============================================================
-     FOCUS VIBE — MOBILE RESPONSIVE
-     Studio vibe grid (3→1 column) already handled above.
-     ============================================================= */
 
-  /* Vibe cards — full width inside single-column grid */
-  .studio-vibe-card {
-    width: 100%;
-    box-sizing: border-box;
-    padding: var(--space-md);
-  }
-
-  /* Category tags — keep wrapped with even spacing */
-  .studio-tag-filter {
-    flex-wrap: wrap;
-    gap: 8px;
-    justify-content: flex-start;
-  }
-
-  /* Studio now-playing card — stack on mobile */
-  .studio-session-card {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-md);
-  }
-
-  /* Add-to-library form — full width inputs */
-  .studio-add-form {
-    gap: var(--space-sm);
-  }
-  .studio-add-form input {
-    width: 100%;
-  }
-
-  /* Studio title smaller */
-  .studio-title {
-    font-size: 1.2rem;
-  }
-  .studio-subtitle {
-    font-size: 0.72rem;
-  }
-
-  /* Floating widget — narrower on very small screens */
-  .focus-vibe-panel {
-    width: 300px;
-    right: 10px;
-  }
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -23872,8 +22850,6 @@ body.perf-lite .chart-bar--today,
 body.perf-lite .quiz-badge-live,
 body.perf-lite .quiz-option.option-selected,
 body.perf-lite .srs-completion-icon,
-body.perf-lite .trigger-icon,
-body.perf-lite .focus-vibe-play-btn.playing,
 body.perf-lite .status-indicator--auth .status-dot,
 body.perf-lite .cyber-btn-primary:hover:not(:disabled) .cyber-btn-glitch,
 body.perf-lite .hub-quiz-share-code-display,
@@ -23896,7 +22872,6 @@ body.perf-lite .timer-ring-progress.break-mode,
 body.perf-lite .settings-modal-icon-svg,
 body.perf-lite .backup-modal-icon-svg,
 body.perf-lite .srs-completion-icon,
-body.perf-lite .studio-vibe-card-icon,
 body.perf-lite .hub-notes-timer-progress,
 body.perf-lite .cyber-auth-lock,
 body.perf-lite .hub-flashcard-vault-icon,

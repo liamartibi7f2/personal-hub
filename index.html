@@ -7,12 +7,13 @@
   <title>Hub OS</title>
 
   <!-- Stylesheet (relative path for GitHub Pages) -->
-  <link rel="stylesheet" href="./styles.css?v=20261218-section">
+  <link rel="stylesheet" href="./styles.css?v=20261220-focus">
   <link rel="stylesheet" href="./hub-theme-bar.css">
   <link rel="stylesheet" href="./modules/quiz-vault.css?v=20261218a">
 	  <link rel="stylesheet" href="./modules/time-management.css?v=20261220-monthring">
   <link rel="stylesheet" href="./modules/collaboration.css?v=20261207a">
   <link rel="stylesheet" href="./modules/pocket-debt-styles.css">
+  <link rel="stylesheet" href="./modules/focus-vibe.css?v=20261220-full-themes">
 
   <!-- Preconnect for Google Fonts (JetBrains Mono for timer/code text) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -271,68 +272,6 @@
   </div>
 
   <!-- ============================================================ -->
-  <!-- FOCUS VIBE — Floating Music Player Widget                    -->
-  <!-- Persistent across SPA tab switches; YouTube iframe is hidden -->
-  <!-- ============================================================ -->
-  <div id="focus-vibe-widget" class="focus-vibe-widget">
-    <!-- Hidden YouTube player render target -->
-    <div id="focus-vibe-player"></div>
-
-    <!-- Collapsed trigger (shown when minimized) -->
-    <button id="focus-vibe-trigger" class="focus-vibe-trigger" title="Open Focus Vibe" aria-label="Open Focus Vibe player">
-      <span class="trigger-icon">🎵</span>
-    </button>
-
-    <!-- Expanded glass panel -->
-    <div class="focus-vibe-panel glass">
-      <div class="focus-vibe-header">
-        <div class="focus-vibe-header-left">
-          <span class="focus-vibe-icon">🎧</span>
-          <span class="focus-vibe-title">Focus Vibe</span>
-        </div>
-        <div class="focus-vibe-header-actions">
-          <button id="focus-vibe-minimize" class="focus-vibe-header-btn" title="Minimize" aria-label="Minimize player">—</button>
-        </div>
-      </div>
-
-      <div class="focus-vibe-body">
-        <div class="focus-vibe-now-playing">
-          <span class="now-label">Now Playing</span>
-          <span id="focus-vibe-label" class="now-value">Lofi Beats</span>
-        </div>
-
-        <!-- Neon Audio Visualizer (simulated, no Web Audio API needed) -->
-        <div class="focus-vibe-visualizer" id="focus-vibe-visualizer">
-          <div class="vibe-bar vibe-bar-c"></div>
-          <div class="vibe-bar vibe-bar-p"></div>
-          <div class="vibe-bar vibe-bar-c"></div>
-          <div class="vibe-bar vibe-bar-p"></div>
-          <div class="vibe-bar vibe-bar-c"></div>
-          <div class="vibe-bar vibe-bar-p"></div>
-        </div>
-
-        <div class="focus-vibe-controls-row">
-          <button id="focus-vibe-play" class="focus-vibe-play-btn" aria-label="Toggle play">▶</button>
-          <button id="focus-vibe-next" class="cyber-control-btn" aria-label="Next track">⏭️</button>
-          <div class="focus-vibe-volume-wrap">
-            <span class="vol-icon">🔊</span>
-            <input type="range" id="focus-vibe-volume" class="focus-vibe-volume" min="0" max="1" step="0.01" value="0.5">
-          </div>
-        </div>
-
-        <div class="focus-vibe-vibes" id="focus-vibe-vibes">
-          <!-- Injected by JS -->
-        </div>
-
-        <div class="focus-vibe-custom-row">
-          <input type="text" id="focus-vibe-url" class="focus-vibe-url-input" placeholder="Paste YouTube link..." spellcheck="false">
-          <button id="focus-vibe-load" class="focus-vibe-load-btn">Load</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ============================================================ -->
   <!-- SCRIPTS (order matters)                                      -->
   <!-- 1) Firebase v10 compat (app, firestore, auth)                -->
   <!-- 2) database.js (HubDB adapter)                               -->
@@ -345,10 +284,10 @@
   <script src="./database.js"></script>
   <script src="./app.js"></script>
   <script src="./modules/dashboard.js"></script>
-  <script src="./modules/flashcard.js?v=20261130c"></script>
+  <script src="./modules/flashcard.js?v=20261220-focus"></script>
   <script src="./modules/pomodoro.js"></script>
   <script src="./modules/quiz.js?v=20261218-quizkeys"></script>
-  <script src="./modules/focus-vibe.js"></script>
+  <script src="./modules/focus-vibe.js?v=20261220-studio"></script>
   <script src="./modules/notes.js"></script>
   <script src="./modules/cashflow.js?v=20261203a"></script>
   <script src="./modules/auth-ui.js"></script>

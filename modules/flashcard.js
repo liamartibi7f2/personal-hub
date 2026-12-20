@@ -121,7 +121,7 @@ const flashcardModule = (function () {
       flashcards: { en: 'Flashcards', vi: 'Thẻ Ghi Nhớ' },
       pomodoro:   { en: 'Pomodoro',   vi: 'Đồng Hồ Pomodoro' },
       quiz:       { en: 'Quiz',       vi: 'Câu Đố' },
-      'focus-vibe': { en: 'Focus Vibe', vi: 'Nhạc Tập Trung' },
+      'focus-vibe': { en: 'Focus Vibes', vi: 'Focus Vibes' },
       notes:      { en: 'Notes',      vi: 'Ghi Chú' },
       'collab-hub': { en: 'Collab',   vi: 'Cộng tác' }
     },
