@@ -3415,6 +3415,7 @@ body.theme-optimized #time-management { --tm-streak: #ffb000; --tm-streak-glow: 
 .hub-tm-ring {
   position: absolute;
   inset: -4px;
+  max-width: none; /* Keep the enlarged ring centered despite the global SVG reset. */
   width: calc(100% + 8px); height: calc(100% + 8px);
   overflow: visible;
   pointer-events: none;
