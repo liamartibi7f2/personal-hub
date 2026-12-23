@@ -465,7 +465,8 @@ D. Local Councils`;
     }
 
     _container.innerHTML = `
-      <div class="tab-content quiz-app">
+      <div class="tab-content quiz-app quiz-library">
+        <div class="quiz-library-masthead">
         <!-- Header row -->
         <div class="quiz-header-row">
           <h2 class="section-header" style="margin-bottom:0;">${qt("Quiz library", "Thư viện Quiz")}</h2>
@@ -489,6 +490,8 @@ D. Local Councils`;
             <span aria-hidden="true">🗂️</span> ${qt("Attempt vault", "Kho đề đã thi")}
             <span class="qh-count-pill" aria-label="${historyCount} ${qt("attempts", "lượt")}">${historyCount}</span>
           </button>
+        </div>
+
         </div>
 
         ${hasDecks ? `<div class="sq-config"><label>${qt("Find a deck", "Tìm bộ đề")} <input type="search" id="sq-search" placeholder="${qt("Deck name", "Tên bộ đề")}"></label><label><input type="checkbox" id="sq-ongoing"> ${qt("In progress", "Đang học")}</label></div><p hidden id="sq-no-decks">${qt("No matching decks.", "Không tìm thấy bộ đề phù hợp.")}</p>` : ''}
