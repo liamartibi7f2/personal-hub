@@ -215,6 +215,7 @@ A. sold
 *B. had sold
 C. sells
 D. has sold
+Note: The earlier completed sale uses the past perfect.
 
 'Administrative Law - Organizational Hierarchies
 According to standard government structures, which entity directly oversees the provincial People's Committees?
@@ -777,6 +778,7 @@ D. Local Councils`;
             <code>'${qt("Section Title", "Tiêu đề phần")}</code> ${qt("starts a section —", "bắt đầu một phần —")}
             <code>${qt("*B. answer", "*B. đáp án")}</code> ${qt("marks the correct option.", "đánh dấu đáp án đúng.")}
             ${qt("Questions are separated by blank lines.", "Các câu hỏi cách nhau bằng dòng trống.")}
+            <p style="margin-top:.35rem;"><code>Note: ${qt("explanation", "gi\u1ea3i th\u00edch")}</code> ${qt("Optional, after the options. Continue on new lines; shown after checking or submitting.", "Kh\u00f4ng b\u1eaft bu\u1ed9c, sau c\u00e1c \u0111\u00e1p \u00e1n. C\u00f3 th\u1ec3 vi\u1ebft nhi\u1ec1u d\u00f2ng; hi\u1ec3n th\u1ecb sau khi ch\u1ea5m ho\u1eb7c n\u1ed9p b\u00e0i.")}</p>
           </div>
         </div>
 
@@ -1577,7 +1579,7 @@ D. Local Councils`;
           <small>${outcome === 'correct' ? qt("✓ Correct", "✓ Đúng") : outcome === 'incorrect' ? qt("✕ Incorrect", "✕ Sai") : picked ? '●' : ''}</small></button>`;
       }).join('')}</div>
       ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · ${qt("Answer", "Đáp án")} ${_esc(solution)}
-        ${q.explanation ? `<p data-field="why">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
+        ${q.explanation ? `<p><strong>${qt("Note", "Ghi ch\u00fa")}</strong></p><p data-field="why" style="white-space:pre-wrap;overflow-wrap:anywhere">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
       <details class="sq-note"><summary>${qt("My notes", "Ghi chú của tôi")}${noteFor(q) ? ' •' : ''}</summary>
         <textarea aria-label="${qt("Question note", "Ghi chú cho câu hỏi")}" rows="3" maxlength="4000" data-note>${_esc(noteFor(q))}</textarea>
         </details>
@@ -2809,6 +2811,7 @@ ${answerKey || '(empty — solve the questions yourself)'}
    Format rules:
      - 'Title at line start → new section
      - Blank lines separate question blocks
+     - Optional Note: after options (multiline until the next question block)
      - *B. text → correct answer marker
      - <br /> tags preserved in question/option text
 
@@ -2910,78 +2913,77 @@ function parseQuizText(rawText) {
  * Split an array of lines into blocks separated by blank lines.
  * Consecutive blank lines are treated as a single separator.
  */
+const QUIZ_NOTE_RE = /^(?:Note|Explanation|Ghi ch\u00fa)\s*[:\uff1a]\s*(.*)$/iu;
+const QUIZ_OPTION_RE = /^(\*?)\s*([A-E])\.\s+(.+)$/;
+
 function _splitIntoBlocks(lines) {
   const blocks = [];
   let currentBlock = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-
-    // Skip leading blank lines
-    if (currentBlock.length === 0 && line.trim() === '') {
-      continue;
-    }
-
-    if (line.trim() === '') {
-      // Blank line — end current block (if not empty)
-      if (currentBlock.length > 0) {
-        blocks.push(currentBlock);
+    if (!line.trim()) {
+      if (currentBlock.length === 0) continue;
+      // A separated Note: still belongs to the previous question.
+      let next = i + 1;
+      while (next < lines.length && !lines[next].trim()) next++;
+      if (next < lines.length && QUIZ_NOTE_RE.test(lines[next].trim()) &&
+          currentBlock.some(value => QUIZ_OPTION_RE.test(value.trim()))) {
+        i = next - 1;
+        continue;
       }
+      blocks.push(currentBlock);
       currentBlock = [];
     } else {
       currentBlock.push(line);
     }
   }
-
-  // Don't miss the last block
-  if (currentBlock.length > 0) {
-    blocks.push(currentBlock);
-  }
-
+  if (currentBlock.length) blocks.push(currentBlock);
   return blocks;
 }
 
 /**
- * Parse a single question block (array of lines) into a question object.
- * Returns null if the block doesn't have a valid correct answer.
+ * Parse a question, correct options, and an optional trailing note.
+ * Notes are explanations (not personal session notes or answer options).
  */
 function _parseQuestionBlock(lines, sectionTitle) {
   const questionLines = [];
   const options = [];
+  const noteLines = [];
   let hasCorrectAnswer = false;
-
-  // Regex: optional *, letter A-E, period, space, then option text
-  const optionRe = /^(\*?)\s*([A-E])\.\s+(.+)$/;
+  let inNote = false;
 
   for (const line of lines) {
     const trimmed = line.trim();
-    if (trimmed === '') continue;
+    if (!trimmed) continue;
 
-    const match = trimmed.match(optionRe);
+    if (inNote) {
+      noteLines.push(trimmed);
+      continue;
+    }
+    const note = trimmed.match(QUIZ_NOTE_RE);
+    if (note && options.length >= 2) {
+      inNote = true;
+      if (note[1]) noteLines.push(note[1]);
+      continue;
+    }
+
+    const match = trimmed.match(QUIZ_OPTION_RE);
     if (match) {
       const isCorrect = match[1] === '*';
-      const letter = match[2];
-      const text = match[3].trim();
-
       if (isCorrect) hasCorrectAnswer = true;
-
-      options.push({ letter, text, isCorrect });
+      options.push({ letter: match[2], text: match[3].trim(), isCorrect });
     } else {
-      // Not an option line → part of the question text
       questionLines.push(trimmed);
     }
   }
 
-  // Must have at least 2 options and a correct answer
-  if (options.length < 2 || !hasCorrectAnswer) {
-    return null;
-  }
-
-  const questionText = questionLines.join('<br />');
+  if (options.length < 2 || !hasCorrectAnswer) return null;
 
   return {
-    text: questionText,
-    options
+    text: questionLines.join('<br />'),
+    options,
+    ...(noteLines.length ? { explanation: noteLines.join('\n') } : {})
   };
 }
 
