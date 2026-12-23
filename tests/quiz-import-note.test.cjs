@@ -19,4 +19,8 @@ check('sections and subsequent questions unaffected',()=>{const r=parse("'First\
 check('unmarked answers remain invalid',()=>assert.equal(parse('Question?\nA. No\nB. Yes\nNote: *B. example').errors.length,1));
 check('note label in prompt remains normal text',()=>assert.equal(q('Note: consider the facts first\n'+base).text,'Note: consider the facts first<br />Question?'));
 check('valid question and note special markup stored as text',()=>assert.equal(q(base+'\nNote: <img src=x onerror=alert(1)>').explanation,'<img src=x onerror=alert(1)>'));
+const view=context.quizNotePlacement;
+check('practice offers a hint before grading and one note after',()=>{assert.equal(view('Reason',false,false,false),'hint');assert.equal(view('Reason',false,true,false),'feedback')});
+check('active tests never offer imported notes',()=>{assert.equal(view('Reason',true,false,false),'');assert.equal(view('Reason',true,true,false),'');assert.equal(view('Reason',true,true,true),'feedback')});
+check('old decks without notes offer no hint',()=>{for(const value of [null,undefined,'','   ']) assert.equal(view(value,false,false,false),'')});
 console.log(n+' cases passed.');

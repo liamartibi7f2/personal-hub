@@ -21,6 +21,13 @@ let quizLanguage = 'en';
 try { quizLanguage = localStorage.getItem('hub_system_language') === 'vi' ? 'vi' : 'en'; } catch {}
 function qt(en, vi) { return quizLanguage === 'vi' ? vi : en; }
 
+// Imported explanations are part of the deck, never written into personal notes.
+function quizNotePlacement(note, testMode, graded, finished) {
+  if (typeof note !== 'string' || !note.trim()) return '';
+  if (testMode && !finished) return '';
+  return graded || finished ? 'feedback' : 'hint';
+}
+
 const quizModule = (function () {
   'use strict';
 
@@ -415,6 +422,7 @@ D. Local Councils`;
             const done = Object.values(saved?.answeredMap || {}).filter(s => s === "correct" || s === "incorrect").length;
             const questionCount = deck.sections.reduce((sum, s) => sum + s.questions.length, 0);
             const sectionCount = deck.sections.length;
+            const noteCount = deck.sections.reduce((n,s) => n + s.questions.filter(q => typeof q.explanation === 'string' && q.explanation.trim()).length, 0);
             return `
               <div class="deck-card glass-card" data-deck-id="${_escAttr(deck.id)}">
                 <div class="deck-card-top">
@@ -429,6 +437,7 @@ D. Local Councils`;
                 </div>
                 <p class="deck-card-meta">
                   ${questionCount} ${qt("questions", "câu")} · ${sectionCount} ${qt("sections", "phần")}
+                  &middot; ${noteCount}/${questionCount} ${qt("with Note", "c\u00f3 Note")}
                   ${saved ? `<br>${saved.finished ? qt("Last session", "Phiên gần nhất") : qt("In progress", "Đang học")} · ${done}/${saved.shuffledQuestions?.reduce((n,s) => n+s.questions.length,0) || questionCount} ${qt("questions answered", "câu đã trả lời")}` : ''}
                 </p>
                 <div class="deck-card-actions">
@@ -778,7 +787,7 @@ D. Local Councils`;
             <code>'${qt("Section Title", "Tiêu đề phần")}</code> ${qt("starts a section —", "bắt đầu một phần —")}
             <code>${qt("*B. answer", "*B. đáp án")}</code> ${qt("marks the correct option.", "đánh dấu đáp án đúng.")}
             ${qt("Questions are separated by blank lines.", "Các câu hỏi cách nhau bằng dòng trống.")}
-            <p style="margin-top:.35rem;"><code>Note: ${qt("explanation", "gi\u1ea3i th\u00edch")}</code> ${qt("Optional, after the options. Continue on new lines; shown after checking or submitting.", "Kh\u00f4ng b\u1eaft bu\u1ed9c, sau c\u00e1c \u0111\u00e1p \u00e1n. C\u00f3 th\u1ec3 vi\u1ebft nhi\u1ec1u d\u00f2ng; hi\u1ec3n th\u1ecb sau khi ch\u1ea5m ho\u1eb7c n\u1ed9p b\u00e0i.")}</p>
+            <p style="margin-top:.35rem;"><code>Note: ${qt("explanation", "gi\u1ea3i th\u00edch")}</code> ${qt("Optional, after the options; may span lines. Open the hint in Practice, or see it after submitting a Test.", "Kh\u00f4ng b\u1eaft bu\u1ed9c, sau c\u00e1c \u0111\u00e1p \u00e1n; c\u00f3 th\u1ec3 vi\u1ebft nhi\u1ec1u d\u00f2ng. M\u1edf g\u1ee3i \u00fd khi luy\u1ec7n t\u1eadp; khi ki\u1ec3m tra, Note ch\u1ec9 hi\u1ec7n sau khi n\u1ed9p.")}</p>
           </div>
         </div>
 
@@ -1362,9 +1371,11 @@ D. Local Councils`;
     }));
   }
 
+  const openPracticeHints = new Set(); // visual state only; never affects grading or user notes
   let showMyHighlights = false;
   function setupRoom() {
     expandedSections.clear();
+    openPracticeHints.clear();
     mappedRow = null;
     showMyHighlights = false;
     rows = _quizData.sections.flatMap((s, si) => s.questions.map((q, qi) => ({
@@ -1563,12 +1574,17 @@ D. Local Councils`;
     const { q, key } = row;
     const status = statusOf(key);
     const graded = !!_answeredMap[key] || finished;
+    const noteView = quizNotePlacement(q.explanation, _testMode, graded, finished);
+    const hintOpen = openPracticeHints.has(q.studyId);
+    const noteBody = noteView ? fieldHtml(q, 'why', q.explanation) : '';
     const selected = _selectedMap[key];
     const solution = q.options.filter(o => o.isCorrect).map(o => o.letter).join(', ');
     return `<article class="sq-card" id="sq-q-${i}" data-row="${i}" tabindex="-1">
       <header><span>${_esc(row.section)} · ${qt("Question", "Câu")} ${i + 1}/${rows.length}</span>
       <button data-do="flag" aria-pressed="${!!flags[key]}">${flags[key] ? qt("★ Flagged", "★ Đã đánh dấu") : qt("☆ Flag", "☆ Đánh dấu")}</button></header>
       <h2 data-field="prompt">${fieldHtml(q, 'prompt', q.text)}</h2>
+      ${noteView === 'hint' ? `<div class="sq-imported-hint"><button type="button" data-do="hint" aria-expanded="${hintOpen}" aria-controls="sq-hint-${i}">${hintOpen ? qt("Hide hint (Note)", "\u1ea8n g\u1ee3i \u00fd (Note)") : qt("Show hint (Note)", "Xem g\u1ee3i \u00fd (Note)")}</button>
+        <p id="sq-hint-${i}" data-field="why" style="white-space:pre-wrap;overflow-wrap:anywhere" ${hintOpen ? '' : 'hidden'}>${noteBody}</p></div>` : ''}
       <div class="sq-options">${q.options.map(o => {
         const picked = selected === o.letter;
         const field = 'option-' + o.studyId;
@@ -1579,7 +1595,7 @@ D. Local Councils`;
           <small>${outcome === 'correct' ? qt("✓ Correct", "✓ Đúng") : outcome === 'incorrect' ? qt("✕ Incorrect", "✕ Sai") : picked ? '●' : ''}</small></button>`;
       }).join('')}</div>
       ${graded ? `<section class="sq-feedback" role="status"><strong>${statusLabels[status]}</strong> · ${qt("Answer", "Đáp án")} ${_esc(solution)}
-        ${q.explanation ? `<p><strong>${qt("Note", "Ghi ch\u00fa")}</strong></p><p data-field="why" style="white-space:pre-wrap;overflow-wrap:anywhere">${fieldHtml(q, 'why', q.explanation)}</p>` : ''}</section>` : ''}
+        ${noteView === 'feedback' ? `<p><strong>${qt("Imported note", "Ghi ch\u00fa t\u1eeb \u0111\u1ec1 (Note)")}</strong></p><p data-field="why" style="white-space:pre-wrap;overflow-wrap:anywhere">${noteBody}</p>` : ''}</section>` : ''}
       <details class="sq-note"><summary>${qt("My notes", "Ghi chú của tôi")}${noteFor(q) ? ' •' : ''}</summary>
         <textarea aria-label="${qt("Question note", "Ghi chú cho câu hỏi")}" rows="3" maxlength="4000" data-note>${_esc(noteFor(q))}</textarea>
         </details>
@@ -1690,7 +1706,7 @@ D. Local Councils`;
   function notebookHtml() {
     const items = rows.map(({q}, i) => {
       const entries = [['prompt',q.text], ...q.options.map(o => ['option-'+o.studyId,o.text])];
-      if (finished || _answeredMap[rows[i].key]) entries.push(['why',q.explanation]);
+      if (!_testMode || finished) entries.push(['why',q.explanation]);
       const excerpts = entries.flatMap(([field,raw]) => {
         const entry = marks[fieldKey(q,field)];
         if (!entry || entry.text !== plain(raw)) return [];
@@ -1840,6 +1856,18 @@ D. Local Councils`;
     if (action === 'pick' && event.detail && window.getSelection()?.toString().trim()) return;
     const dialog = _container.querySelector('dialog');
     switch (action) {
+      case 'hint': {
+        if (_testMode || finished || _answeredMap[row.key]) return;
+        const body = card?.querySelector('[data-field="why"]');
+        if (!body) return;
+        const open = body.hidden;
+        body.hidden = !open;
+        if (open) openPracticeHints.add(row.q.studyId);
+        else openPracticeHints.delete(row.q.studyId);
+        btn.setAttribute('aria-expanded', String(open));
+        btn.textContent = open ? qt("Hide hint (Note)", "\u1ea8n g\u1ee3i \u00fd (Note)") : qt("Show hint (Note)", "Xem g\u1ee3i \u00fd (Note)");
+        return;
+      }
       case 'ink-mode':
         // Visibility is presentation-only: never save, clear or regrade an answer here.
         showMyHighlights = !showMyHighlights;

@@ -253,3 +253,9 @@ html body.theme-optimized .qh-app .qh-dialog::backdrop { background: #000b; }
 @media (prefers-reduced-motion: reduce) {
   .qh-app :is(.qh-card, .qh-btn, #qh-back) { animation: none; transition: none; }
 }
+
+/* Deliberate pre-answer reveal for an imported Practice hint. */
+.sq-imported-hint{margin:0 0 .85rem}
+.sq-imported-hint button{font-size:.88rem;border-color:var(--sq-accent)}
+.sq-imported-hint p:not([hidden]){margin:.5rem 0 0;padding:.55rem .8rem;border-inline-start:3px solid var(--sq-accent);background:var(--sq-header);line-height:1.55}
+.sq-imported-hint [hidden]{display:none}
