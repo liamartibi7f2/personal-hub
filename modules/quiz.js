@@ -1625,7 +1625,7 @@ D. Local Councils`;
     const selected = _selectedMap[key];
     const solution = q.options.filter(o => o.isCorrect).map(o => o.letter).join(', ');
     return `<article class="sq-card" id="sq-q-${i}" data-row="${i}" tabindex="-1">
-      <header><span>${_esc(row.section)} · ${qt("Question", "Câu")} ${i + 1}/${rows.length}</span>
+      <header><span>${reviewing?.sectionTitle ? '' : _esc(row.section) + ' \u00b7 '}${qt("Question", "Câu")} ${i + 1}/${rows.length}</span>
       <button data-do="flag" aria-pressed="${!!flags[key]}">${flags[key] ? qt("★ Flagged", "★ Đã đánh dấu") : qt("☆ Flag", "☆ Đánh dấu")}</button></header>
       <h2 data-field="prompt">${fieldHtml(q, 'prompt', q.text)}</h2>
       ${noteView === 'hint' ? `<div class="sq-imported-hint"><button type="button" data-do="hint" aria-expanded="${hintOpen}" aria-controls="sq-hint-${i}">${hintOpen ? qt("Hide hint (Note)", "\u1ea8n g\u1ee3i \u00fd (Note)") : qt("Show hint (Note)", "Xem g\u1ee3i \u00fd (Note)")}</button>
@@ -1701,25 +1701,44 @@ D. Local Councils`;
     return reviewing?.finished ? qt("Back to first attempt", "Về kết quả lượt đầu") : qt("Resume original practice", "Tiếp tục lượt gốc");
   }
 
-  function sectionReviewHtml() {
-    if (!reviewing?.sectionTitle) return '';
-    return `<section class="sq-section-review" aria-label="${qt("Section review", "Ôn theo mục")}">
-      <span class="sq-section-review-icon" aria-hidden="true">↻</span>
-      <div class="sq-section-review-copy"><span>${qt("Section review", "Ôn theo mục")} · ${rows.length} ${qt("questions", "câu")}</span>
-        <h2>${_esc(reviewing.sectionTitle)}</h2>
-        <p>${qt("Your original practice stays unchanged.", "Không thay đổi lượt luyện tập gốc.")}</p></div>
-      <button type="button" data-do="restore">${reviewReturnLabel()}</button></section>`;
+  function reviewHeaderHtml(t, answered, percent) {
+    const title = reviewing.sectionTitle || _currentDeck.title;
+    const returnLabel = reviewReturnLabel();
+    return '<header class="sq-review-head">' +
+      '<div class="sq-review-headline"><button type="button" class="sq-review-back" data-do="restore" aria-label="' + _escAttr(returnLabel) + '" title="' + _escAttr(returnLabel) + '"><span aria-hidden="true">\u2039</span> ' + qt("Original", "Lu\u1ee3t g\u1ed1c") + '</button>' +
+      '<div class="sq-review-heading"><span class="sq-review-mode">' + qt("Review", "\u00d4n l\u1ea1i") + (reviewing.sectionTitle ? ' / ' + _esc(_currentDeck.title) : '') + '</span><h1>' + _esc(title) + '</h1></div>' +
+      '<div class="sq-review-meter"><strong>' + answered + '/' + rows.length + '</strong><span>' + percent + '%</span></div></div>' +
+      '<progress class="sq-review-progress" aria-label="' + qt("Review progress", "Ti\u1ebfn tr\u00ecnh \u00f4n") + '" max="' + rows.length + '" value="' + answered + '"></progress>' +
+      '<div class="sq-review-detail sq-sub"><span class="sq-review-counts"><span class="sq-review-good">\u2713 ' + t.correct + ' ' + qt("correct", "\u0111\u00fang") + '</span><span class="sq-review-bad">\u00d7 ' + t.incorrect + ' ' + qt("incorrect", "sai") + '</span><span>' + t.revealed + ' ' + qt("revealed", "\u0111\u00e3 xem") + '</span></span>' +
+      '<span class="sq-review-status" role="status">' + _esc(markMessage ? markMessage() : '') + '</span></div></header>';
   }
 
-  function reviewShuffleHtml() {
-    if (!reviewing || finished) return '';
+  function reviewFilterHtml() {
+    const filters = ['all','unanswered','flagged','incorrect','revealed'];
+    return '<label class="sq-review-filter">' + qt("Filter questions", "L\u1ecdc c\u00e2u") + '<select data-filter>' +
+      filters.map(f => '<option value="' + f + '" ' + (navFilter === f ? 'selected' : '') + '>' + (statusLabels[f] || qt("All", "T\u1ea5t c\u1ea3")) + '</option>').join('') + '</select></label>';
+  }
+
+  function reviewToolsHtml(t) {
     const canShuffleQuestions = new Set(rows.map(row => row.sectionIndex)).size < rows.length;
     const canShuffleAnswers = rows.some(row => row.q.options.length > 1);
-    return '<div class="sq-review-shuffle" role="group" aria-label="' + qt("Review shuffle", "\u0110\u1ea3o th\u1ee9 t\u1ef1 l\u01b0\u1ee3t \u00f4n") + '">' +
-      '<span class="sq-review-shuffle-label">' + qt("Shuffle review", "\u0110\u1ea3o th\u1ee9 t\u1ef1") + '</span>' +
-      '<button type="button" data-do="review-shuffle-questions" ' + (canShuffleQuestions ? '' : 'disabled') + ' title="' + qt("Shuffle questions within each section; keep answers and progress", "\u0110\u1ea3o c\u00e2u trong t\u1eebng m\u1ee5c; gi\u1eef ti\u1ebfn tr\u00ecnh") + '"><span aria-hidden="true"># \u21c4</span> ' + qt("Shuffle questions", "\u0110\u1ea3o c\u00e2u h\u1ecfi") + '</button>' +
-      '<button type="button" data-do="review-shuffle-answers" ' + (canShuffleAnswers ? '' : 'disabled') + ' title="' + qt("Shuffle choices and keep your selected answer", "\u0110\u1ea3o v\u1ecb tr\u00ed \u0111\u00e1p \u00e1n; gi\u1eef l\u1ef1a ch\u1ecdn c\u1ee7a b\u1ea1n") + '"><span aria-hidden="true">A \u21c4 D</span> ' + qt("Shuffle answers", "\u0110\u1ea3o \u0111\u00e1p \u00e1n") + '</button>' +
-      '</div>';
+    const questionLabel = qt("Shuffle questions", "\u0110\u1ea3o c\u00e2u h\u1ecfi");
+    const answerLabel = qt("Shuffle answers", "\u0110\u1ea3o \u0111\u00e1p \u00e1n");
+    const layoutLabel = listView ? qt("Single question view", "Xem t\u1eebng c\u00e2u") : qt("List view", "Xem danh s\u00e1ch");
+    return '<div class="sq-review-tools">' +
+      (!finished ? '<div class="sq-review-shuffle" role="group" aria-label="' + qt("Review shuffle", "\u0110\u1ea3o th\u1ee9 t\u1ef1 l\u01b0\u1ee3t \u00f4n") + '">' +
+        '<button type="button" data-do="review-shuffle-questions" ' + (canShuffleQuestions ? '' : 'disabled') + ' aria-label="' + questionLabel + '" title="' + qt("Shuffle questions within each section; keep progress", "\u0110\u1ea3o c\u00e2u trong t\u1eebng m\u1ee5c; gi\u1eef ti\u1ebfn tr\u00ecnh") + '"><span aria-hidden="true"># \u21c4</span> ' + qt("Shuffle Qs", "\u0110\u1ea3o c\u00e2u") + '</button>' +
+        '<button type="button" data-do="review-shuffle-answers" ' + (canShuffleAnswers ? '' : 'disabled') + ' aria-label="' + answerLabel + '" title="' + qt("Shuffle choices; keep selected answers", "\u0110\u1ea3o v\u1ecb tr\u00ed \u0111\u00e1p \u00e1n; gi\u1eef l\u1ef1a ch\u1ecdn") + '"><span aria-hidden="true">A \u21c4 D</span> ' + qt("Shuffle A\u2013D", "\u0110\u1ea3o A\u2013D") + '</button></div>' : '') +
+      '<button type="button" class="sq-review-layout" data-do="layout" title="' + layoutLabel + '" aria-label="' + layoutLabel + '"><span aria-hidden="true">' + (listView ? '\u25a3' : '\u2630') + '</span> ' + (listView ? qt("Single", "T\u1eebng c\u00e2u") : qt("List", "Danh s\u00e1ch")) + '</button>' +
+      '<button type="button" class="sq-map-open" data-do="map" aria-label="' + qt("Question map", "B\u1ea3n \u0111\u1ed3 c\u00e2u h\u1ecfi") + '"><span aria-hidden="true">\u25a6</span> ' + qt("Map", "B\u1ea3n \u0111\u1ed3") + '</button>' +
+      '<details class="sq-review-menu"><summary aria-label="' + qt("More review tools", "C\u00f4ng c\u1ee5 \u00f4n t\u1eadp kh\u00e1c") + '" title="' + qt("More review tools", "C\u00f4ng c\u1ee5 \u00f4n t\u1eadp kh\u00e1c") + '"><span aria-hidden="true">\u22ef</span>' +
+      (navFilter !== 'all' || showMyHighlights ? '<i class="sq-review-active" aria-hidden="true"></i>' : '') + '</summary><div class="sq-review-menu-panel">' +
+      '<button type="button" data-do="ink-mode" aria-pressed="' + showMyHighlights + '">' + (showMyHighlights ? qt("Hide my highlights", "\u1ea8n t\u00f4 m\u00e0u") : qt("Show my highlights", "Hi\u1ec7n t\u00f4 m\u00e0u")) + '</button>' +
+      '<button type="button" data-do="notebook">' + qt("Session notebook", "S\u1ed5 tay phi\u00ean h\u1ecdc") + '</button>' +
+      (showMyHighlights && undoMark ? '<button type="button" data-do="undo">' + qt("Undo highlight", "Ho\u00e0n t\u00e1c t\u00f4 m\u00e0u") + '</button>' : '') +
+      reviewFilterHtml() +
+      (!finished && t.unanswered ? '<button class="sq-review-reveal" type="button" data-do="reveal-all">' + qt("Reveal all answers", "Xem to\u00e0n b\u1ed9 \u0111\u00e1p \u00e1n") + '</button>' : '') +
+      '</div></details></div>';
   }
 
   function resultsHtml(t) {
@@ -1731,7 +1750,7 @@ D. Local Councils`;
       <p><strong>${accuracy}</strong> ${qt("accuracy", "độ chính xác")} · ${t.correct}/${answered} ${qt("answered correctly", "câu tự trả lời đúng")}</p>
       <p>✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")} · ○ ${t.unanswered} ${qt("unanswered", "chưa làm")}</p>
       ${vaultResultHtml(t)}
-      ${reviewing ? `<button data-do="restore">${reviewReturnLabel()}</button>` : groups.length ? `<select aria-label="${qt("Questions to review", "Nhóm câu để ôn")}" data-review-group>
+      ${reviewing ? '' : groups.length ? `<select aria-label="${qt("Questions to review", "Nhóm câu để ôn")}" data-review-group>
         ${groups.map(([g,label]) => `<option value="${g}">${label} (${rows.filter(r => reviewMatches(r,g)).length})</option>`).join('')}</select>
         <button class="sq-primary" data-do="review">${qt("Review", "Ôn lại")}</button>` : ''}</section>`;
   }
@@ -1801,6 +1820,7 @@ D. Local Councils`;
     const sections = Array.from(groups.values()).filter(group => group.buttons.length).map(group => {
       const range = group.first === group.last ? group.first + 1 : (group.first + 1) + '–' + (group.last + 1);
       const open = expandedSections.has(group.id);
+      if (reviewing && groups.size === 1) return '<div class="sq-grid sq-review-grid">' + group.buttons.join('') + '</div>';
       return `<section class="sq-nav-section"><h3><button type="button" data-do="toggle-section" data-section="${group.id}" aria-expanded="${open}">
         <span class="sq-nav-heading">${_esc(group.title)}<span class="sq-nav-count">${qt("Completed", "Đã làm")} ${group.done}/${group.total} ${qt("questions", "câu")}</span></span><small>${qt("Question", "Câu")} ${range}</small></button></h3>
         ${!_testMode && !reviewing ? `<div class="sq-nav-review">
@@ -1809,6 +1829,11 @@ D. Local Councils`;
             <span aria-hidden="true">↻</span> ${qt("Review section", "Ôn mục")}</button></div>` : ''}
         <div class="sq-grid" ${open ? '' : 'hidden'}>${group.buttons.join('')}</div></section>`;
     }).join('');
+    if (reviewing) {
+      return '<div class="sq-nav-content">' +
+        (navFilter !== 'all' ? '<p class="sq-review-filter-status">' + qt("Filter: ", "L\u1ecdc: ") + _esc(statusLabels[navFilter] || navFilter) + '</p>' : '') +
+        '<div class="sq-nav-groups">' + (sections || '<p>' + qt("No matching questions.", "Kh\u00f4ng c\u00f3 c\u00e2u ph\u00f9 h\u1ee3p.") + '</p>') + '</div></div>';
+    }
     return `<div class="sq-nav-content"><p class="sq-nav-location">${qt("Viewing", "Đang xem")} <strong>${_esc(rows[current].section)}</strong> · ${qt("Question", "Câu")} ${current + 1}</p>
       <label>${qt("Filter questions", "Lọc câu")} <select data-filter>${filters.map(f => `<option value="${f}" ${navFilter === f ? 'selected' : ''}>
       ${statusLabels[f] || qt("All", "Tất cả")}</option>`).join('')}</select></label>
@@ -1836,27 +1861,26 @@ D. Local Councils`;
     const t = counts();
     const answered = t.correct + t.incorrect + t.selected;
     const percent = Math.round(100 * answered / Math.max(rows.length,1));
-    _container.innerHTML = `<div class="tab-content sq-room">
-      <header class="sq-title"><button data-do="${reviewing ? 'restore' : 'back'}">${reviewing ? '← ' + reviewReturnLabel() : qt("← Library", "← Thư viện")}</button><h1>${_esc(_currentDeck.title)}</h1>
+    _container.innerHTML = `<div class="tab-content sq-room${reviewing ? ' sq-review-compact' : ''}">
+      ${reviewing ? reviewHeaderHtml(t, answered, percent) : `<header class="sq-title"><button data-do="${reviewing ? 'restore' : 'back'}">${reviewing ? '← ' + reviewReturnLabel() : qt("← Library", "← Thư viện")}</button><h1>${_esc(_currentDeck.title)}</h1>
       <span>${reviewing ? qt("Review", "Ôn lại") : _testMode ? qt("Test", "Kiểm tra") : qt("Practice", "Luyện tập")}</span></header>
       <section class="sq-hp"><div><strong>ϟ ${qt("Study HP", "HP học tập")}</strong><span>${answered}/${rows.length} ${qt("questions", "câu")} ${_testMode && !finished ? qt("selected", "đã chọn") : qt("answered", "đã trả lời")} · ${percent}%</span></div>
       <progress aria-label="${qt("Quiz progress", "Tiến trình làm bài")}" max="${rows.length}" value="${answered}"></progress>
       <div class="sq-sub"><span>${_testMode && !finished ? (_testTimeLimit ? `${qt("Time left", "Còn lại")} <b data-clock></b>` : qt("No time limit", "Không giới hạn thời gian")) : `✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")}`}</span>
-      <span role="status">${_esc(markMessage ? markMessage() : saveMessage ? saveMessage() : "")}</span></div></section>
-      ${sectionReviewHtml()}
-      ${reviewShuffleHtml()}
+      <span role="status">${_esc(markMessage ? markMessage() : saveMessage ? saveMessage() : "")}</span></div></section>`}
+      ${reviewing ? reviewToolsHtml(t) : ''}
       ${finished ? resultsHtml(t) : ''}
-      <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? qt("Single question view", "Xem từng câu") : qt("List view", "Xem danh sách")}</button>
+      <div class="sq-layout"><section>${reviewing ? '' : `<div class="sq-tools"><button data-do="layout">${listView ? qt("Single question view", "Xem từng câu") : qt("List view", "Xem danh sách")}</button>
       <button data-do="ink-mode" aria-label="${qt("My highlights", "Phần tô màu của tôi")}" aria-pressed="${showMyHighlights}">${showMyHighlights ? qt("Hide my highlights", "Ẩn phần tôi tô màu") : qt("Show my highlights", "Hiện phần tôi tô màu")}</button>
       <button data-do="notebook">${qt("Session notebook", "Sổ tay phiên học")}</button>
       <button class="sq-map-open" data-do="map">${qt("Question map", "Bản đồ câu hỏi")}</button>
-      ${showMyHighlights && undoMark ? `<button data-do="undo">${qt("Undo highlight", "Hoàn tác tô màu")}</button>` : ''}</div>
+      ${showMyHighlights && undoMark ? `<button data-do="undo">${qt("Undo highlight", "Hoàn tác tô màu")}</button>` : ''}</div>`}
       ${listView ? rows.map(renderQuestion).join('') : renderQuestion(rows[current], current)}
-      <div class="sq-end">${!finished && !_testMode && t.unanswered ? `<button data-do="reveal-all">${qt("Reveal all answers", "Xem toàn bộ đáp án")}</button>` : ''}
+      <div class="sq-end">${!reviewing && !finished && !_testMode && t.unanswered ? `<button data-do="reveal-all">${qt("Reveal all answers", "Xem toàn bộ đáp án")}</button>` : ''}
       ${finished && !reviewing ? `<button data-do="retry">${qt("Retry session", "Làm lại phiên")}</button>` : ''}
       ${!finished && !reviewing ? `<button data-do="restart">${qt("Restart attempt", "Làm lại từ đầu")}</button>` : ''}
-      ${!finished ? `<button data-do="finish">${reviewing ? qt("Finish review", "Kết thúc lượt ôn") : _testMode ? qt("Submit test", "Nộp bài") : qt("Finish session", "Kết thúc lượt học")}</button>` : ''}
-      ${reviewing && !finished ? `<button data-do="restore">${reviewReturnLabel()}</button>` : ''}</div></section>
+      ${!finished ? `<button data-do="finish" ${reviewing ? 'class="sq-primary"' : ''}>${reviewing ? qt("Finish review", "Kết thúc lượt ôn") : _testMode ? qt("Submit test", "Nộp bài") : qt("Finish session", "Kết thúc lượt học")}</button>` : ''}
+      </div></section>
       <aside class="sq-map"><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2>${navigatorHtml()}</aside></div>
       <dialog class="sq-sheet sq-nav-sheet" aria-label="${qt("Question map", "Bản đồ câu hỏi")}"><header><h2>${qt("Question map", "Bản đồ câu hỏi")}</h2><button data-do="close">${qt("Close", "Đóng")}</button></header>${navigatorHtml()}</dialog>
       <dialog class="sq-sheet sq-notebook" aria-label="${qt("Session notebook", "Sổ tay phiên học")}"><header><h2>${qt("Session notebook", "Sổ tay phiên học")}</h2><button data-do="close">${qt("Close", "Đóng")}</button></header><div></div></dialog></div>`;
@@ -1879,8 +1903,24 @@ D. Local Councils`;
         map.querySelector('.sq-nav-content').outerHTML = navigatorHtml();
         scrollMapToCurrent(map);
       });
-      (room.querySelector('.sq-nav-sheet[open] select') || room.querySelector('.sq-map select'))?.focus();
+      if (reviewing) {
+        const summary = room.querySelector('.sq-review-menu summary');
+        const active = navFilter !== 'all' || showMyHighlights;
+        if (active && !summary.querySelector('.sq-review-active')) summary.insertAdjacentHTML('beforeend', '<i class="sq-review-active" aria-hidden="true"></i>');
+        else if (!active) summary.querySelector('.sq-review-active')?.remove();
+        e.target.focus();
+      } else (room.querySelector('.sq-nav-sheet[open] select') || room.querySelector('.sq-map select'))?.focus();
     });
+    if (reviewing) {
+      const menu = room.querySelector('.sq-review-menu');
+      const close = () => { menu.open = false; };
+      document.addEventListener('click', e => { if (menu.open && !menu.contains(e.target)) close(); }, {signal:activeListeners.signal});
+      document.addEventListener('keydown', e => {
+        if (menu.open && e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+          e.preventDefault(); close(); menu.querySelector('summary').focus();
+        }
+      }, {signal:activeListeners.signal});
+    }
     initMarks(room);
     if (_testMode && _testTimeLimit && !finished && !_testTimerId) _testTimerId = setInterval(tickTimer,500);
     tickTimer();
@@ -1912,6 +1952,8 @@ D. Local Councils`;
     if (_testMode && _testTimeLimit && !finished && Date.now() >= deadline) return finishRound(true);
     if (action === 'pick' && event.detail && window.getSelection()?.toString().trim()) return;
     const dialog = _container.querySelector('dialog');
+    const menu = btn.closest('.sq-review-menu');
+    if (menu) { menu.querySelector('summary').focus({preventScroll:true}); menu.open = false; }
     switch (action) {
       case 'hint': {
         if (_testMode || finished || _answeredMap[row.key]) return;
@@ -1929,7 +1971,7 @@ D. Local Councils`;
         // Visibility is presentation-only: never save, clear or regrade an answer here.
         showMyHighlights = !showMyHighlights;
         _renderPlayMode();
-        _container.querySelector('[data-do="ink-mode"]')?.focus({preventScroll:true});
+        _container.querySelector(reviewing ? '.sq-review-menu summary' : '[data-do="ink-mode"]')?.focus({preventScroll:true});
         return;
       case 'toggle-section': {
         const id = Number(btn.dataset.section);
