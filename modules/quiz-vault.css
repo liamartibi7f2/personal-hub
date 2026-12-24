@@ -259,3 +259,17 @@ html body.theme-optimized .qh-app .qh-dialog::backdrop { background: #000b; }
 .sq-imported-hint button{font-size:.88rem;border-color:var(--sq-accent)}
 .sq-imported-hint p:not([hidden]){margin:.5rem 0 0;padding:.55rem .8rem;border-inline-start:3px solid var(--sq-accent);background:var(--sq-header);line-height:1.55}
 .sq-imported-hint [hidden]{display:none}
+
+/* Review-only shuffle controls, using the active quiz theme tokens. */
+.sq-room .sq-review-shuffle {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.5rem;
+  padding:.65rem .8rem; margin:0 0 .75rem; border:1px solid var(--sq-line);
+  border-radius:var(--sq-corner); background:var(--sq-header);
+}
+.sq-room .sq-review-shuffle-label { color:var(--sq-muted); font-size:.82rem; font-weight:600; }
+.sq-room .sq-review-shuffle button { display:inline-flex; align-items:center; gap:.45rem; min-width:0; }
+.sq-room .sq-review-shuffle button span { color:var(--sq-accent); font-size:.85em; font-weight:700; white-space:nowrap; }
+@media (max-width:480px) {
+  .sq-room .sq-review-shuffle-label { flex-basis:100%; }
+  .sq-room .sq-review-shuffle button { flex:1 1 auto; justify-content:center; min-height:44px; }
+}

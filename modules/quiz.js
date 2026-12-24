@@ -28,6 +28,48 @@ function quizNotePlacement(note, testMode, graded, finished) {
   return graded || finished ? 'feedback' : 'hint';
 }
 
+// Review-only permutations: row keys and option identities, not display letters,
+// are the stable link to answers, flags, notes, and original attempt data.
+function quizReviewPermutation(items, shuffle) {
+  const next = shuffle(items);
+  if (next.length > 1 && next.every((item, i) => item === items[i])) {
+    // Avoid a no-op when the user explicitly presses Shuffle.
+    [next[0], next[1]] = [next[1], next[0]];
+  }
+  return next;
+}
+
+function quizReviewShuffleQuestions(rows, shuffle) {
+  const groups = new Map();
+  rows.forEach((row, i) => {
+    if (!groups.has(row.sectionIndex)) groups.set(row.sectionIndex, []);
+    groups.get(row.sectionIndex).push(i);
+  });
+  const next = rows.slice();
+  for (const indices of groups.values()) {
+    const mixed = quizReviewPermutation(indices.map(i => rows[i]), shuffle);
+    indices.forEach((index, i) => { next[index] = mixed[i]; });
+  }
+  return next;
+}
+
+function quizReviewShuffleOptions(rows, selected, shuffle) {
+  const mapped = { ...selected };
+  const next = rows.map(row => {
+    if (row.q.options.length < 2) return row;
+    const picked = row.q.options.find(o => o.letter === selected[row.key]);
+    const mixed = quizReviewPermutation(row.q.options, shuffle);
+    const options = mixed.map((o, i) => ({ ...o, letter: String.fromCharCode(65 + i) }));
+    if (picked) mapped[row.key] = options[mixed.indexOf(picked)].letter;
+    const result = { ...row, q: { ...row.q, options } };
+    // Preserve the existing dynamic localized section label.
+    const section = Object.getOwnPropertyDescriptor(row, 'section');
+    if (section?.get) Object.defineProperty(result, 'section', section);
+    return result;
+  });
+  return { rows: next, selected: mapped };
+}
+
 const quizModule = (function () {
   'use strict';
 
@@ -1669,6 +1711,17 @@ D. Local Councils`;
       <button type="button" data-do="restore">${reviewReturnLabel()}</button></section>`;
   }
 
+  function reviewShuffleHtml() {
+    if (!reviewing || finished) return '';
+    const canShuffleQuestions = new Set(rows.map(row => row.sectionIndex)).size < rows.length;
+    const canShuffleAnswers = rows.some(row => row.q.options.length > 1);
+    return '<div class="sq-review-shuffle" role="group" aria-label="' + qt("Review shuffle", "\u0110\u1ea3o th\u1ee9 t\u1ef1 l\u01b0\u1ee3t \u00f4n") + '">' +
+      '<span class="sq-review-shuffle-label">' + qt("Shuffle review", "\u0110\u1ea3o th\u1ee9 t\u1ef1") + '</span>' +
+      '<button type="button" data-do="review-shuffle-questions" ' + (canShuffleQuestions ? '' : 'disabled') + ' title="' + qt("Shuffle questions within each section; keep answers and progress", "\u0110\u1ea3o c\u00e2u trong t\u1eebng m\u1ee5c; gi\u1eef ti\u1ebfn tr\u00ecnh") + '"><span aria-hidden="true"># \u21c4</span> ' + qt("Shuffle questions", "\u0110\u1ea3o c\u00e2u h\u1ecfi") + '</button>' +
+      '<button type="button" data-do="review-shuffle-answers" ' + (canShuffleAnswers ? '' : 'disabled') + ' title="' + qt("Shuffle choices and keep your selected answer", "\u0110\u1ea3o v\u1ecb tr\u00ed \u0111\u00e1p \u00e1n; gi\u1eef l\u1ef1a ch\u1ecdn c\u1ee7a b\u1ea1n") + '"><span aria-hidden="true">A \u21c4 D</span> ' + qt("Shuffle answers", "\u0110\u1ea3o \u0111\u00e1p \u00e1n") + '</button>' +
+      '</div>';
+  }
+
   function resultsHtml(t) {
     const answered = t.correct + t.incorrect;
     const accuracy = answered ? Math.round(100 * t.correct / answered) + '%' : qt("No data yet", "Chưa có dữ liệu");
@@ -1791,6 +1844,7 @@ D. Local Councils`;
       <div class="sq-sub"><span>${_testMode && !finished ? (_testTimeLimit ? `${qt("Time left", "Còn lại")} <b data-clock></b>` : qt("No time limit", "Không giới hạn thời gian")) : `✓ ${t.correct} ${qt("correct", "đúng")} · ✕ ${t.incorrect} ${qt("incorrect", "sai")} · ◉ ${t.revealed} ${qt("revealed", "đã xem")}`}</span>
       <span role="status">${_esc(markMessage ? markMessage() : saveMessage ? saveMessage() : "")}</span></div></section>
       ${sectionReviewHtml()}
+      ${reviewShuffleHtml()}
       ${finished ? resultsHtml(t) : ''}
       <div class="sq-layout"><section><div class="sq-tools"><button data-do="layout">${listView ? qt("Single question view", "Xem từng câu") : qt("List view", "Xem danh sách")}</button>
       <button data-do="ink-mode" aria-label="${qt("My highlights", "Phần tô màu của tôi")}" aria-pressed="${showMyHighlights}">${showMyHighlights ? qt("Hide my highlights", "Ẩn phần tôi tô màu") : qt("Show my highlights", "Hiện phần tôi tô màu")}</button>
@@ -1955,6 +2009,26 @@ D. Local Councils`;
         const queue = rows.filter(r => r.sectionIndex === Number(btn.dataset.section));
         if (!queue.length || !beginReview(queue, queue[0].section)) return;
         break;
+      }
+      case 'review-shuffle-questions':
+      case 'review-shuffle-answers': {
+        if (!reviewing || finished || btn.disabled) return;
+        if (action === 'review-shuffle-questions') {
+          rows = quizReviewShuffleQuestions(rows, _shuffleArray);
+          current = 0;
+          navFilter = 'all';
+        } else {
+          const mixed = quizReviewShuffleOptions(rows, _selectedMap, _shuffleArray);
+          rows = mixed.rows;
+          _selectedMap = mixed.selected;
+        }
+        mappedRow = null;
+        _renderPlayMode();
+        _container.querySelector('[data-do="' + action + '"]')?.focus({preventScroll:true});
+        _showToast(action === 'review-shuffle-questions'
+          ? qt("Questions shuffled. Progress kept.", "\u0110\u00e3 \u0111\u1ea3o c\u00e2u h\u1ecfi. Gi\u1eef nguy\u00ean ti\u1ebfn tr\u00ecnh.")
+          : qt("Answers shuffled. Selections kept.", "\u0110\u00e3 \u0111\u1ea3o \u0111\u00e1p \u00e1n. Gi\u1eef nguy\u00ean l\u1ef1a ch\u1ecdn."));
+        return;
       }
       case 'restore':
         if (!restoreReview()) return;
