@@ -79,7 +79,8 @@ const flashcardModule = (function () {
   let _idsAssigned    = 0;              // cards that received a fresh id during load (triggers one save)
 
   // --- SRS state ---
-  let _mode           = 'library';  // 'library' | 'study' | 'browse'
+  let _mode           = 'library';  // 'library' | 'study' | 'browse' | 'silent-library'
+  let _silentLibrary = null;
   let _studyQueue     = [];         // Array of { deckId, cardIdx } for current study session
   let _studyVaultMode = null;       // null = single deck, 'en' | 'zh' = Vault-wide Study All Due
   let _studyUndoStack = [];         // Undo stack for current study session
@@ -515,6 +516,7 @@ const flashcardModule = (function () {
   }
 
   function destroy() {
+    _closeSilentLibrary();
     _studyQueue = [];
     _studyVaultMode = null;
     _studyUndoStack = [];
@@ -584,10 +586,45 @@ const flashcardModule = (function () {
      MAIN RENDER DISPATCHER
      ========================================================== */
 
+  function _closeSilentLibrary() {
+    _silentLibrary?.destroy();
+    _silentLibrary = null;
+  }
+
+  function _openSilentLibrary() {
+    const deck = _getActiveDeck();
+    const owner = _fcMediaOwner();
+    _silentLibrary = SilentLibrary.mount(_container, deck, owner, {
+      saveMisses(ids) {
+        if (_pageUnloading || owner !== _fcMediaOwner() || !_decks.includes(deck)) return;
+        const now = Date.now();
+        let changed = false;
+        for (const card of deck.cards) {
+          if (ids.has(card.id) && card.nextReviewDate > now) {
+            card.nextReviewDate = now;
+            changed = true;
+          }
+        }
+        if (changed) _saveDecks();
+      },
+      exit() {
+        _closeSilentLibrary();
+        _mode = 'library';
+        _activeDeckId = null;
+        _renderApp();
+        Array.from(_container.querySelectorAll('[data-action="silent-library"]'))
+          .find(btn => btn.dataset.deckId === deck.id)?.focus();
+      }
+    });
+  }
+
   function _renderApp() {
     if (!_container) return;
 
     switch (_mode) {
+      case 'silent-library':
+        if (!_silentLibrary) _openSilentLibrary();
+        break;
       case 'study':
         _renderStudySession();
         break;
@@ -3109,6 +3146,8 @@ const prompt = buildAIPrompt(word, _aiSchema) +
               ${_esc(_('fc', 'browseEdit'))}
             </button>
           </div>
+          ${typeof SilentLibrary !== 'undefined' && typeof SilentLibraryArt !== 'undefined' ?
+            `<button class="fc-sl-launch" data-action="silent-library" data-deck-id="${_esc(deck.id)}"><span aria-hidden="true">✦</span> Thư Viện Câm Lặng <span aria-hidden="true">→</span></button>` : ''}
         </div>
       `;
     }
@@ -3353,6 +3392,10 @@ const prompt = buildAIPrompt(word, _aiSchema) +
 
         if (action === 'open-wall') {
           _showWallModal(deckId);
+        } else if (action === 'silent-library') {
+          _activeDeckId = deckId;
+          _mode = 'silent-library';
+          _renderApp();
         } else if (action === 'study') {
           _activeDeckId = deckId;
           _startStudySession(btn.dataset.ignoreLimits === '1');
@@ -4227,6 +4270,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
 
       // Spacebar → focus input (unless editing tip)
       const spaceHandler = (e) => {
+        if (_mode === 'silent-library') return;
         if (_isProcessing) return;
         if ((e.key === ' ' || e.key === 'Spacebar') && !_cardFlipped) {
           if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -4546,6 +4590,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
       });
 
       const spaceHandler = (e) => {
+        if (_mode === 'silent-library') return;
         if (_isProcessing || document.getElementById('card-editor-overlay')) return;
         if (e.key === ' ' || e.key === 'Spacebar') {
           if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -4594,6 +4639,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
 
     // Keyboard Z (Undo) & E (Inline Edit)
     const extraKeyHandler = (e) => {
+      if (_mode === 'silent-library') return;
       if (_isProcessing || document.getElementById('card-editor-overlay')) return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
       var k = (e.key || '').toLowerCase();
@@ -5427,6 +5473,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
       delete window._hubFlashcardBrowseKeyHandler;
     }
     const keyHandler = (e) => {
+      if (_mode === 'silent-library') return;
       if (document.getElementById('card-editor-overlay') || document.getElementById('generate-overlay')) return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       const filtered = _getFilteredCardIndices(deck);
