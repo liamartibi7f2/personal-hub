@@ -348,3 +348,22 @@ html body.theme-optimized .qh-app .qh-dialog::backdrop { background: #000b; }
   .sq-review-compact .sq-nav-sheet .sq-grid { grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); }
   .sq-room.sq-review-compact .sq-nav-sheet .sq-grid button { min-height:44px; }
 }
+
+
+/* Question illustrations are part of the prompt in Practice, Test and Review. */
+.sq-question-figure{margin: .85rem 0; min-width:0; max-width:100%}
+.sq-question-figure>a:first-child{display:block; width:fit-content; max-width:100%; cursor:zoom-in}
+.sq-question-image{display:block; max-width:100%; max-height:min(54vh,32rem); height:auto; width:auto; object-fit:contain; border-radius:.55rem}
+.sq-question-figure figcaption,.sq-edit-form>p{font-size:.85rem; color:var(--text-muted); overflow-wrap:anywhere}
+.sq-question-figure figcaption a{color:inherit; text-decoration:underline}
+.sq-edit-form{padding:clamp(.85rem,3vw,1.8rem);width:min(100%,54rem);margin:auto;display:grid;gap:.85rem;box-sizing:border-box}
+.sq-edit-form .section-header{margin:0}
+.sq-edit-form>label{display:grid;gap:.25rem}
+.sq-edit-form textarea,.sq-edit-form select,.sq-edit-form input:not([type=checkbox]){box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--border-color, #7778);border-radius:.45rem;background:var(--bg-card,var(--bg-primary,#18191e));color:var(--text-primary,inherit);font:inherit;padding:.5rem}
+.sq-edit-form textarea{resize:vertical}
+.sq-edit-form fieldset{min-width:0;border:1px solid var(--border-color,#7778);border-radius:.45rem;padding:.6rem}
+.sq-edit-choice{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.5rem;align-items:center;margin:.35rem 0}
+.sq-edit-choice label{display:flex;gap:.3rem;align-items:center}
+.sq-edit-form [role=alert]{color:var(--danger,#e06060)}
+.sq-edit-form :is([role=alert],.sq-edit-preview):empty{display:none}
+.quiz-app .deck-card-actions:has([data-action=edit]){grid-template-columns:minmax(0,1fr) auto auto}

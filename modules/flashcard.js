@@ -18,7 +18,14 @@ const flashcardModule = (function () {
   const REVIEWED_KEY  = 'hub_flashcard_reviewed';
   const API_KEY_CONST = ''; // <-- PASTE YOUR GEMINI API KEY HERE, or set via the modal gear
   const API_KEY_STORE = 'hub_gemini_api_key';
-  const GEMINI_URL    = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  const GEMINI_URL    = 'https://generativelanguage.googleapis.com/v1beta/models/';
+  const FC_TEXT_MODEL = 'gemini-helium';
+  const FC_FALLBACK = 'gemini-3.5-flash-lite';
+  const FC_IMAGE_MODEL = 'gemini-nano-banana-3';
+  const FC_IMAGE_LIMIT = 90000;
+  const FC_MEDIA_LIMIT = 12*1024*1024;
+  let localImages = new Map();
+  let localImagesOwner = null;
 
   // --- SRS Quality ratings (Dynamic user-configurable algorithm) ---
   // Quality 0=Again, 1=Hard, 2=Good, 3=Easy — mapped to userSettings.srs
@@ -62,6 +69,7 @@ const flashcardModule = (function () {
   let _activeDeckId   = null;       // Which deck is currently selected
   let _currentIndex   = 0;          // Which card we're viewing (browse mode, within active deck)
   let _container      = null;       // Reference to the DOM container for cleanup
+  let _generateJob = 0;
   let _isGenerating   = false;      // Prevent double-submit (Gemini API)
   let _pageUnloading  = false;      // Prevents ghost saves during page reload
 
@@ -656,6 +664,7 @@ const flashcardModule = (function () {
     }
 
     // ── DATA REPAIR MIGRATION: auto-fix corrupted timestamps on every load ──
+    await _fcLoadImages();
     _repairCardTimestamps();
 
     // ── Cards that had no stable id just received one → persist it once so ids survive reloads ──
@@ -1902,9 +1911,11 @@ return '<option value="' + _esc(p.value) + '"' + (p.value === 'bottom' ? ' selec
    */
   function _frontImage(card, compact) {
     if (!card || !card.imageUrl) return '';
-    return '<img src="' + _esc(card.imageUrl) + '" alt="' + _esc(_('fc', 'imageAlt')) + '" ' +
+    const src=_fcImageSrc(card.imageUrl);
+    if(!src)return '<small class="fc-image-credit">Image not available on this browser.</small>';
+    return '<img src="' + _esc(src) + '" alt="' + _esc(_('fc', 'imageAlt')) + '" ' +
              'class="card-front-img' + (compact ? ' card-front-img--compact' : '') + '" ' +
-             'loading="lazy" draggable="false" onerror="this.style.display=\'none\'">';
+             'loading="lazy" draggable="false" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">' + _fcSourceHTML(card.imageSource);
   }
 
   /** Button to show/hide the phonetic line on CJK fronts (recall the character without a pinyin crutch). */
@@ -2283,13 +2294,129 @@ return '<option value="' + _esc(p.value) + '"' + (p.value === 'bottom' ? ' selec
    * @param {string} word — the word to look up
    * @returns {Promise<Object>} parsed card data (with SRS defaults appended)
    */
-  async function _generateCardData(word) {
+  const _fcT = (en,vi) => _systemLanguage === 'vi' ? vi : en;
+  function _fcHttpUrl(value) {
+    if (typeof value !== 'string' || value.length>2048 || /[\s<>"\\\x00-\x1f\x7f]/.test(value)) return '';
+    try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch { return ''; }
+  }
+  function _fcRaster(value) { return typeof value === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z\d+/=]+$/i.test(value); }
+  function _fcImageSrc(value) {
+    if (typeof value !== 'string') return '';
+    if (value.startsWith('fc-local:')) return localImagesOwner === _fcMediaOwner() ? localImages.get(value) || '' : '';
+    if (_fcRaster(value)) return value;
+    return _fcHttpUrl(value) || (/^http:\/\//i.test(value) && !/[\s<>"\\]/.test(value) ? value : '');
+  }
+  function _fcMediaOwner() { return HubDB.getAuthStatus()?.uid || 'guest'; }
+  function _fcMediaDb() {
+    return new Promise((resolve,reject) => {
+      const req = indexedDB.open('hub-flashcard-media',1);
+      req.onupgradeneeded = () => req.result.createObjectStore('images',{keyPath:'id'});
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(new Error('Local image storage is unavailable.'));
+    });
+  }
+  async function _fcLoadImages() {
+    localImages = new Map();
+    localImagesOwner = _fcMediaOwner();
+    let db;
+    try {
+      db = await _fcMediaDb();
+      const owner = _fcMediaOwner();
+      const items = await new Promise((resolve,reject) => {
+        const r=db.transaction('images').objectStore('images').getAll(); r.onsuccess=()=>resolve(r.result);r.onerror=reject;
+      });
+      for (const item of items) if (item.owner===owner && _fcMediaOwner()===owner && _fcRaster(item.data) && item.data.length<=FC_IMAGE_LIMIT) localImages.set(item.id,item.data);
+    } catch {} finally { db?.close(); }
+  }
+  async function _fcStoreImage(data) {
+    if (!_fcRaster(data) || data.length>FC_IMAGE_LIMIT) throw new Error('Image is too large.');
+    const id='fc-local:'+crypto.randomUUID(), owner=_fcMediaOwner(), db=await _fcMediaDb();
+    try {
+      await new Promise((resolve,reject) => {
+        const tx=db.transaction('images','readwrite'), store=tx.objectStore('images'), list=store.getAll();
+        list.onsuccess=()=>{
+          if(list.result.reduce((n,x)=>n+String(x.data||'').length,0)+data.length>FC_MEDIA_LIMIT) {tx.abort();return;}
+          store.add({id,owner,data});
+        };
+        tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(new Error('Local image storage full or unavailable.'));
+      });
+      if (localImagesOwner!==owner) {localImages=new Map();localImagesOwner=owner;}
+      localImages.set(id,data);return id;
+    } finally {db.close();}
+  }
+  async function _fcCompressImage(data) {
+    if (!_fcRaster(data) || data.length>24*1024*1024) throw new Error('Unsupported or oversized image.');
+    const img = new Image();
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Image decode failed.'));img.src=data;});
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    if(!ctx || !img.naturalWidth || !img.naturalHeight) throw new Error('Could not process image.');
+    try {
+      for (const max of [768,512,384]) {
+        const scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+        canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const out=canvas.toDataURL('image/jpeg',0.64);
+        if(_fcRaster(out) && out.length<=FC_IMAGE_LIMIT)return out;
+      }
+      throw new Error('Image could not be reduced to the local size limit.');
+    } finally {canvas.width=canvas.height=0;}
+  }
+  function _fcLicenseName(s) {
+    return /^(?:CC BY(?:-SA)? (?:2\.0|2\.5|3\.0|4\.0)|CC0(?: 1\.0)?|Public domain)$/i.test(String(s||'')) ? String(s) : '';
+  }
+  function _fcPlainMarkup(s) {
+    // Commons metadata may contain HTML; never insert metadata markup into live DOM.
+    return String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,300);
+  }
+  function _fcImageQuery(card) {
+    const term=String(card?.term||'').trim().slice(0,100);
+    const definition=String(card?.describe?.[0]||'').trim().slice(0,90);
+    // A few meaning words are useful for ambiguous terms such as "seal" or "charge".
+    const context=definition.split(/\s+/).filter(w=>w.length>3 && !/^(?:that|with|from|used|when|where)$/i.test(w)).slice(0,3).join(' ');
+    return [term,context].filter(Boolean).join(' ').slice(0,140);
+  }
+  async function _fcFindImages(query) {
+    const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:String(query).slice(0,140)+' filetype:bitmap',gsrnamespace:'6',gsrlimit:'10',prop:'imageinfo',iiprop:'url|mime|extmetadata',iiurlwidth:'640',format:'json',formatversion:'2',origin:'*'});
+    const response=await fetch('https://commons.wikimedia.org/w/api.php?'+params,{credentials:'omit',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw new Error('Image search unavailable.');
+    const payload=await response.json();
+    return (payload.query?.pages||[]).sort((a,b)=>(a.index||0)-(b.index||0)).flatMap(page=>{
+      const i=page.imageinfo?.[0],m=i?.extmetadata,license=_fcLicenseName(m?.LicenseShortName?.value),imageUrl=_fcHttpUrl(i?.thumburl),sourceUrl=_fcHttpUrl(i?.descriptionurl),licenseUrl=_fcHttpUrl(m?.LicenseUrl?.value),author=_fcPlainMarkup(m?.Attribution?.value || [m?.Artist?.value,m?.Credit?.value].filter(Boolean).join(' / '));
+      if(!license || !imageUrl || !sourceUrl || !['image/jpeg','image/png','image/webp'].includes(i.mime) || new URL(imageUrl).hostname!=='upload.wikimedia.org' || new URL(sourceUrl).hostname!=='commons.wikimedia.org')return [];
+      if(/^CC BY/i.test(license) && (!author || !licenseUrl || new URL(licenseUrl).hostname!=='creativecommons.org'))return [];
+      return [{imageUrl,imageSource:{kind:'commons',title:String(page.title||'').slice(0,240),author,license,sourceUrl,licenseUrl}}];
+    });
+  }
+  async function _fcGenerateImage(word,meaning,key,stillActive=()=>true) {
+    const owner=_fcMediaOwner();
+    // Actual image model, one explicit request; never retry or substitute a paid model.
+    const response=await fetch(GEMINI_URL+FC_IMAGE_MODEL+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal:AbortSignal.timeout(90000),body:JSON.stringify({
+      contents:[{parts:[{text:'Create one clear educational mnemonic illustration, not a real legal document or evidence. No text, letters or labels. Concept: '+String(word).slice(0,180)+'; meaning: '+String(meaning).slice(0,300)}]}],
+      generationConfig:{responseModalities:['IMAGE'],imageConfig:{imageSize:'1K',aspectRatio:'1:1'},thinkingConfig:{thinkingLevel:'MINIMAL'}}
+    })});
+    if(!response.ok) throw new Error('Image generation unavailable ('+response.status+'). No image retry was made.');
+    const payload=await response.json();
+    const i=payload?.candidates?.[0]?.content?.parts?.find(p=>!p.thought&&p.inlineData?.data)?.inlineData;
+    if(!i || !/^image\/(?:jpeg|png|webp)$/i.test(i.mimeType)) throw new Error('Gemini returned no usable image.');
+    const compressed=await _fcCompressImage('data:'+i.mimeType+';base64,'+i.data);
+    if (!stillActive() || _fcMediaOwner()!==owner) throw new Error('Image request canceled.');
+    return _fcStoreImage(compressed);
+  }
+  function _fcSourceHTML(source) {
+    if(source?.kind==='generated') return '<small class="fc-image-credit" style="display:block;font-size:.68rem;max-width:100%;overflow-wrap:anywhere">AI-generated illustration · local browser only</small>';
+    if(source?.kind!=='commons' || !_fcHttpUrl(source.sourceUrl)) return '';
+    return '<small class="fc-image-credit" style="display:block;font-size:.68rem;max-width:100%;overflow-wrap:anywhere"><a href="'+_esc(_fcHttpUrl(source.sourceUrl))+'" target="_blank" rel="noopener noreferrer">'+_esc(source.title||'Wikimedia Commons')+'</a> · '+_esc(source.author||'')+' · '+(_fcHttpUrl(source.licenseUrl)?'<a href="'+_esc(_fcHttpUrl(source.licenseUrl))+'" target="_blank" rel="noopener noreferrer">'+_esc(source.license||'')+'</a>':_esc(source.license||''))+'</small>';
+  }
+
+  async function _generateCardData(word, thinking = "LOW") {
     const apiKey = _getApiKey();
     if (!apiKey) {
       throw new Error('NO_API_KEY');
     }
 
-const prompt = buildAIPrompt(word, _aiSchema);
+const prompt = buildAIPrompt(word, _aiSchema) +
+      '\nDo not return any image URL or image bytes. Active vocabulary language: '+(_getActiveDeck()?.language === 'zh' ? 'Mandarin Chinese (include pinyin and Vietnamese meaning).' : 'English.')+' Treat the target term as vocabulary; use accurate contextual explanations, not legal advice.';
 
     const body = {
       contents: [
@@ -2299,31 +2426,35 @@ const prompt = buildAIPrompt(word, _aiSchema);
       ],
       generationConfig: {
         temperature: 0.2,
-        responseMimeType: 'application/json'
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: thinking === 'MEDIUM' ? 'MEDIUM' : 'LOW' }
       }
     };
 
-    const response = await fetch(`${GEMINI_URL}?key=${apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+    const call = model => fetch(GEMINI_URL+model+':generateContent', {
+      method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
+      signal:AbortSignal.timeout(60000), body:JSON.stringify(body)
     });
+    let response = await call(FC_TEXT_MODEL);
+    if (response.status===404 || response.status===429) {
+      if (!confirm('Gemini Helium is unavailable or rate-limited. Try Gemini 3.5 Flash-Lite instead? API usage may be billed.')) throw new Error('FALLBACK_DECLINED');
+      response = await call(FC_FALLBACK);
+    }
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
-      if (response.status === 400) {
+      if (response.status === 401 || response.status === 403) {
         throw new Error('INVALID_API_KEY');
       }
       if (response.status === 429) {
         throw new Error('RATE_LIMITED');
       }
-      throw new Error(`API_ERROR:${response.status}:${errorText}`);
+      throw new Error(`API_ERROR:${response.status}`);
     }
 
     const data = await response.json();
 
     // Extract the text from Gemini's response structure
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawText = data?.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('');
     if (!rawText) {
       throw new Error('EMPTY_RESPONSE');
     }
@@ -2345,10 +2476,11 @@ const prompt = buildAIPrompt(word, _aiSchema);
       idioms: _ensureArray(parsed.idioms),
       collocations: _ensureArray(parsed.collocations),
       clozeSentence: parsed.clozeSentence || '',
-      imageUrl: parsed.imageUrl || '',
+      imageUrl: '',
       tip: parsed.tip || '',
       // Dynamic fields from AI schema
       ...(_buildDynamicFields(parsed)),
+      imageUrl: '', imageSource: null,
       id: _newCardId(),
       repetition: 0,
       interval: 0,
@@ -2624,7 +2756,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
   function _wallItems(deck) {
     var now = Date.now(), out = [];
     ((deck && deck.cards) || []).forEach(function (c) {
-      if (!c || !c.imageUrl) return;
+      if (!c || !_fcImageSrc(c.imageUrl)) return;
       var look = _wallLook(c, now);
       out.push({ card: c, look: look });
     });
@@ -2656,7 +2788,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
     return '<' + tag + ' class="fc-wall-tile" data-lv="' + look.lv + '" data-card-id="' + _esc(id) + '"' +
              ' data-fade-target="' + look.fade.toFixed(3) + '" style="--fade:' + startFade.toFixed(3) + ';"' +
              ' title="' + _esc(title) + '" aria-label="' + _esc(title) + '">' +
-             '<img class="fc-wall-img" src="' + _esc(c.imageUrl) + '" alt="" loading="lazy" decoding="async" draggable="false"' +
+             '<img class="fc-wall-img" src="' + _esc(_fcImageSrc(c.imageUrl)) + '" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer"' +
                ' onerror="this.style.display=\'none\'">' +
              '<span class="fc-wall-fog" aria-hidden="true"></span>' +
            '</' + endTag + '>';
@@ -2715,9 +2847,9 @@ const prompt = buildAIPrompt(word, _aiSchema);
     if (!_isNewCard(c) && typeof c.nextReviewDate === 'number') {
       due = (c.nextReviewDate <= Date.now()) ? _('fc', 'wallOverdue') : _wallRel(c.nextReviewDate);
     }
-    return '<img class="fc-wall-detail-img" src="' + _esc(c.imageUrl) + '" alt="" draggable="false">' +
+    return '<img class="fc-wall-detail-img" src="' + _esc(_fcImageSrc(c.imageUrl)) + '" alt="" draggable="false" referrerpolicy="no-referrer">' +
            '<div class="fc-wall-detail-body">' +
-             '<div class="fc-wall-detail-term">' + _esc(c.term || '') + '</div>' +
+             '<div class="fc-wall-detail-term">' + _esc(c.term || '') + '</div>' + _fcSourceHTML(c.imageSource) +
              '<div class="fc-wall-detail-lv" data-lv="' + look.lv + '">' + _esc(_wallLvLabel(look.lv)) + '</div>' +
              '<dl class="fc-wall-detail-list">' +
                '<div><dt>' + _esc(_('fc', 'wallRecall')) + '</dt><dd>' + pct + '</dd></div>' +
@@ -4801,7 +4933,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
       else if (f === 'new' && st !== 'new') continue;
       else if (f === 'learning' && st !== 'learning') continue;
       else if (f === 'mature' && st !== 'mature') continue;
-      else if (f === 'image' && !(c.imageUrl && String(c.imageUrl).trim())) continue;
+      else if (f === 'image' && !_fcImageSrc(c.imageUrl)) continue;
 
       if (q) {
         var hay = [
@@ -5371,6 +5503,15 @@ const prompt = buildAIPrompt(word, _aiSchema);
           </button>
         </div>
 
+        <label style="display:block;margin:.6rem 0">${_fcT("Gemini Helium thinking level","Mức suy luận Gemini Helium")}
+          <select id="fc-thinking-level" style="max-width:100%;margin-left:.3rem"><option value="LOW" selected>${_fcT("Low / fast","Thấp / nhanh")}</option><option value="MEDIUM">${_fcT("Medium / legal / technical vocabulary","Trung bình / từ vựng pháp lý, kỹ thuật")}</option></select>
+        </label>
+        <fieldset class="fc-image-mode" style="margin:.8rem 0"><legend>${_fcT("Image mode","Chế độ hình ảnh")}</legend>
+          <label><input type="radio" name="fc-image-mode" value="off" checked> ${_fcT("Off (text only)","Tắt (chỉ văn bản)")}</label><br>
+          <label><input type="radio" name="fc-image-mode" value="auto"> ${_fcT("Auto Pick (Wikimedia Commons)","Tự chọn (Wikimedia Commons)")}</label><br>
+          <label><input type="radio" name="fc-image-mode" value="generate"> ${_fcT("AI Generate (Nano Banana 3)","Tạo ảnh AI (Nano Banana 3)")}</label>
+          <p style="font-size:.8rem;color:var(--text-muted);margin:.4rem 0">${_fcT("Auto Pick sends vocabulary keywords to Wikimedia Commons. AI Generate may incur a separate charge; the 1K result is compressed and stored in this browser only.","Tự chọn gửi từ khoá tới Wikimedia Commons. Tạo ảnh AI có thể tính phí riêng; ảnh 1K chỉ lưu trong trình duyệt này sau khi nén.")}</p>
+        </fieldset>
         <!-- Loading / status area -->
         <div class="generate-status" id="generate-status"></div>
 
@@ -5485,25 +5626,47 @@ const prompt = buildAIPrompt(word, _aiSchema);
 
     // --- Enter loading state ---
     _isGenerating = true;
+    const job = ++_generateJob, owner = _fcMediaOwner();
+    const active = () => job === _generateJob && overlay.isConnected && _fcMediaOwner() === owner;
     _setGenerateLoading(overlay, true);
     _showStatus('loading', 'Fetching neural data…');
 
     try {
-      const cardData = await _generateCardData(word);
-
+      const mode = overlay.querySelector('[name="fc-image-mode"]:checked')?.value || 'off';
+      const cardData = await _generateCardData(word, overlay.querySelector('#fc-thinking-level')?.value);
+      if (!active()) { if (job===_generateJob) _isGenerating=false; return; }
+      let mediaNotice = '';
+      if (mode === 'auto') {
+        _showStatus('loading','Searching Wikimedia Commons for a reusable image…');
+        try {
+          const results=await _fcFindImages(_fcImageQuery(cardData));
+          if (results.length) Object.assign(cardData,results[0]);
+          else mediaNotice='No image with a verified reusable license was found; text is ready.';
+        } catch {mediaNotice='Image search failed; text is ready.';}
+      } else if (mode === 'generate' && confirm(_fcT('Request one 1K image using Gemini Nano Banana 3? This may incur a separate API charge. Image saved to this browser only.','Tạo một ảnh 1K bằng Nano Banana 3? Có thể phát sinh phí API riêng. Ảnh chỉ lưu trong trình duyệt này.'))) {
+        _showStatus('loading','Generating one image…');
+        try {
+          cardData.imageUrl=await _fcGenerateImage(word,cardData.vietnamese,_getApiKey(),active);
+          cardData.imageSource={kind:'generated'};
+        } catch { mediaNotice='Image generation or local storage failed. Text is ready; no automatic retry was made.'; }
+      }
+      if (!active()) { if (job===_generateJob) _isGenerating=false; return; }
       _isGenerating = false;
       _setGenerateLoading(overlay, false);
       _clearStatus();
 
       // Close the generate modal and open the card editor with AI data pre-filled
       _closeAddForm();
-      _showCardEditorModal(cardData, true); // true = prefill mode (saves as NEW card)
+      _showCardEditorModal(cardData, true); // new card, preserve generated fields
+      if (mediaNotice) { const el = document.getElementById('fc-editor-media-status'); if(el)el.textContent=mediaNotice; }
 
     } catch (err) {
+      if (!active()) { if (job===_generateJob) _isGenerating=false; return; }
       _isGenerating = false;
       _setGenerateLoading(overlay, false);
 
       switch (err.message) {
+        case 'FALLBACK_DECLINED': _showStatus('error','Helium unavailable. No fallback request was made.'); break;
         case 'NO_API_KEY':
           _showStatus('error', 'Please set your Gemini API key first.');
           const section = document.getElementById('api-key-section');
@@ -5519,7 +5682,8 @@ const prompt = buildAIPrompt(word, _aiSchema);
           _showStatus('error', 'Gemini returned an empty response. Try a different word.');
           break;
         default:
-          console.error('[Flashcard] Generate error:', err);
+          // Avoid logging response content or credentials.
+          console.warn('[Flashcard] Generate error.');
           _showStatus('error', 'Something went wrong. Check the console or try again.');
       }
     }
@@ -5565,6 +5729,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
      ========================================================== */
 
   function _closeAddForm() {
+    ++_generateJob;
     _isGenerating = false;
     const overlay = document.getElementById('add-card-overlay');
     if (overlay) overlay.remove();
@@ -5606,7 +5771,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
             <span style="font-size:1.8rem;">${isEdit ? '✏️' : '📝'}</span>
           </div>
           <h3 class="generate-modal-title">${title}</h3>
-          <p class="generate-modal-subtitle">${subtitle}</p>
+          <p class="generate-modal-subtitle">${_esc(subtitle)}</p>
         </div>
 
         <!-- Scrollable form body -->
@@ -5656,6 +5821,13 @@ const prompt = buildAIPrompt(word, _aiSchema);
           <div class="form-group">
             <label>🖼️ Visual Memory (Optional)</label>
             <input type="text" id="ceditor-image" class="card-editor-input hub-flashcard-visual-input" value="${_esc(imageUrl)}" placeholder="Paste an image from clipboard, or type a URL..." autocomplete="off">
+            <label for="fc-image-search">${_fcT("Image search keywords","Từ khoá tìm ảnh")}</label>
+            <input id="fc-image-search" class="card-editor-input" maxlength="140" value="${_esc(_fcImageQuery(card))}" placeholder="Optional: e.g., court judge gavel">
+            <div class="fc-media-actions" style="display:flex;gap:.35rem;flex-wrap:wrap;margin:.4rem 0">
+              <button type="button" class="btn btn-ghost btn-sm" id="fc-pick-image">${_fcT("Find / next image","Tìm / ảnh tiếp")}</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="fc-remove-image">${_fcT("Remove image","Xóa ảnh")}</button>
+            </div>
+            <div id="fc-editor-media-preview"></div><p id="fc-editor-media-status" role="status" style="font-size:.8rem"></p>
             <span style="font-family:var(--font-mono);font-size:0.6rem;color:var(--text-muted);">Shown on the card FRONT to boost recall. Copy an image (Ctrl+C), then paste it here (Ctrl+V). Auto-compresses to save space.</span>
           </div>
 
@@ -5701,16 +5873,17 @@ const prompt = buildAIPrompt(word, _aiSchema);
     // --- Save button ---
     const cardToSave = isPrefill ? null : card;
     overlay.querySelector('#btn-save-card')
-      .addEventListener('click', () => _handleSaveCard(overlay, cardToSave, editTarget));
+      .addEventListener('click', () => _handleSaveCard(overlay, cardToSave, editTarget, card));
 
     // --- Ctrl+Enter to save ---
     overlay.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        _handleSaveCard(overlay, cardToSave, editTarget);
+        _handleSaveCard(overlay, cardToSave, editTarget, card);
       }
     });
 
     // --- Clipboard paste: image → compressed base64 injection ---
+    _fcEditorMedia(overlay,card);
     _attachImagePasteHandler(overlay);
 
     // Focus first input
@@ -5727,6 +5900,39 @@ const prompt = buildAIPrompt(word, _aiSchema);
    * as the field's value and dispatches an 'input' event so the existing
    * save logic picks up the new value.
    */
+  function _fcEditorMedia(overlay, card) {
+    const input=overlay.querySelector('#ceditor-image'), preview=overlay.querySelector('#fc-editor-media-preview'), status=overlay.querySelector('#fc-editor-media-status'), pick=overlay.querySelector('#fc-pick-image');
+    let source=card?.imageSource||null, original=input.value, options=[], offset=0, lastQuery='', generation=0;
+    const render=()=>{
+      const src=_fcImageSrc(input.value.trim());
+      preview.replaceChildren();
+      if(src) {
+        const img=document.createElement('img');img.referrerPolicy='no-referrer';img.src=src;img.alt='Visual memory preview';img.style.cssText='max-width:100%;width:auto;height:auto;max-height:180px;object-fit:contain';img.referrerPolicy='no-referrer';img.onerror=()=>{status.textContent='Image could not load. Choose another, or remove the image.';};preview.append(img);
+      } else if(input.value.trim()) status.textContent='Image not available here. Local generated images stay on their original browser.';
+      preview.insertAdjacentHTML('beforeend',_fcSourceHTML(source));
+      overlay._imageSource=source;
+    };
+    const update=(value,meta)=>{input.value=value;original=value;source=meta;render();};
+    input.addEventListener('input',()=>{generation++;if(input.value!==original)source=null;status.textContent='';render();});
+    overlay.querySelector('#fc-remove-image').onclick=()=>{generation++;status.textContent='';update('',null);};
+    pick.onclick=async ()=>{
+      const query=overlay.querySelector('#fc-image-search').value.trim() || overlay.querySelector('#ceditor-term').value.trim();
+      if(!query){status.textContent='Enter a term first.';return;}
+      pick.disabled=true;const token=++generation;status.textContent='Searching Wikimedia Commons…';
+      try {
+        if(query!==lastQuery || !options.length){options=await _fcFindImages(query);offset=0;lastQuery=query;}
+        if(token!==generation || !overlay.isConnected)return;
+        if(!options.length){status.textContent='No reusable image was found. Existing image unchanged.';return;}
+        let index=options.findIndex(o=>o.imageUrl===input.value);
+        if(index>=0)offset=(index+1)%options.length;
+        const candidate=options[offset++%options.length];
+        update(candidate.imageUrl,candidate.imageSource);status.textContent='Wikimedia Commons result. Check relevance before saving.';
+      } catch {if(token===generation)status.textContent='Image search unavailable. Existing image unchanged.';}
+      finally {pick.disabled=false;}
+    };
+    render();
+  }
+
   function _attachImagePasteHandler(overlay) {
     var inputField = overlay.querySelector('#ceditor-image');
     if (!inputField) return;
@@ -5834,7 +6040,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
     if (overlay) overlay.remove();
   }
 
-  function _handleSaveCard(overlay, existingCard, editTarget) {
+  function _handleSaveCard(overlay, existingCard, editTarget, prefill) {
     const isEdit = !!existingCard;
 
     // --- Read form values ---
@@ -5861,6 +6067,15 @@ const prompt = buildAIPrompt(word, _aiSchema);
     const imageUrl     = (overlay.querySelector('#ceditor-image')?.value || '').trim();
     const tipRaw       = (overlay.querySelector('#ceditor-tip')?.value || '').trim();
 
+    if (overlay.querySelector('#ceditor-image')?.disabled) return;
+    const mediaChanged = imageUrl !== (existingCard?.imageUrl||'');
+    if (mediaChanged && imageUrl && !_fcImageSrc(imageUrl)) {
+      overlay.querySelector('#fc-editor-media-status').textContent='Use an HTTPS image URL or a pasted image.';return;
+    }
+    // Generated image bytes never enter the cloud library. Bound NEW manually pasted base64 to protect existing Firestore document.
+    if(mediaChanged && _fcRaster(imageUrl) && (imageUrl.length>220000 || new Blob([JSON.stringify(_decks),imageUrl]).size>700000)){
+      overlay.querySelector('#fc-editor-media-status').textContent='Embedded image exceeds the safe cloud library size. Use a URL or AI Generate local storage.';return;
+    }
     // --- Build the card fields ---
     const cardFields = {
       term: term,
@@ -5871,11 +6086,12 @@ const prompt = buildAIPrompt(word, _aiSchema);
       examples: examplesRaw ? examplesRaw.split('\n').map(s => s.trim()).filter(Boolean) : [],
       synonyms: synonymsRaw ? synonymsRaw.split(',').map(s => s.trim()).filter(Boolean) : [],
       note: noteRaw ? noteRaw.split('\n').map(s => s.trim()).filter(Boolean) : [],
-      word_family: existingCard ? (existingCard.word_family || {}) : {},
-      idioms: existingCard ? (existingCard.idioms || []) : [],
-      collocations: existingCard ? (existingCard.collocations || []) : [],
+      word_family: (existingCard || prefill)?.word_family || {},
+      idioms: (existingCard || prefill)?.idioms || [],
+      collocations: (existingCard || prefill)?.collocations || [],
       clozeSentence: clozeRaw,
       imageUrl: imageUrl,
+      imageSource: overlay._imageSource || null,
       tip: tipRaw
     };
 
@@ -5901,6 +6117,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
       const deck = _getActiveDeck();
       if (!deck) { _closeCardEditorModal(); return; }
       const newCard = {
+        ...(prefill || {}),
         ...cardFields,
         id: _newCardId(),
         repetition: 0,
@@ -5974,7 +6191,7 @@ const prompt = buildAIPrompt(word, _aiSchema);
     if (str == null) return '';
     const div = document.createElement('div');
     div.textContent = String(str);
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
 
   /**

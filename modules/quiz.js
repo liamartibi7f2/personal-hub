@@ -87,6 +87,8 @@ const quizModule = (function () {
   let _answeredMap  = {};          // key: "sectionIdx-questionIdx" → 'correct'|'incorrect'|'revealed'
   let _selectedMap  = {};          // key: "sectionIdx-questionIdx" → option letter user picked
   let _decks        = null;        // In-memory array of all decks (loaded once from HubDB)
+  let editDraft = null;
+  let editIndex = 0;
   let _pageUnloading = false;      // Prevents ghost saves during page reload
 
 
@@ -286,6 +288,10 @@ D. Local Councils`;
       render(_container);
       return;
     }
+    if (_mode === 'edit-saved' && editDraft) {
+      if (_container.querySelector('#sq-edit-form')?.dataset.saving) return;
+      _captureEdit();
+    }
     const fields = Array.from(_container.querySelectorAll('input[id],textarea[id],select[id]'))
       .filter(el => el.type !== 'file')
       .map(el => ({id:el.id, value:el.value, checked:el.checked}));
@@ -295,7 +301,7 @@ D. Local Councils`;
     const dialog = _container.querySelector('dialog[open]')?.classList.contains('sq-notebook') ? 'notebook'
       : _container.querySelector('dialog[open]') ? 'map' : null;
     _renderApp();
-    for (const field of fields) {
+    for (const field of (_mode === 'edit-saved' ? [] : fields)) {
       const el = document.getElementById(field.id);
       if (el && _container.contains(el)) {
         el.value = field.value;
@@ -311,6 +317,7 @@ D. Local Councils`;
 
   async function render(container) {
     _container = container;
+    container.addEventListener('error', _imageLoadFailed, true);
 
     // 1) Show loading state immediately
     container.innerHTML =
@@ -333,6 +340,7 @@ D. Local Councils`;
       return;
     }
     if (_container !== container || request !== libraryRequest) return;
+    editDraft = null;
     _decks = data.decks;
     libraryOwner = data.owner || null;
     localLibrary = !!data.localOnly;
@@ -351,9 +359,11 @@ D. Local Councils`;
   }
 
   function destroy() {
+    _container?.removeEventListener('error', _imageLoadFailed, true);
     _stopTestTimer();
     _destroyHighlighter();
     activeListeners?.abort();
+    editDraft = null;
     _decks = null;
     _container = null;
   }
@@ -366,6 +376,7 @@ D. Local Councils`;
     if (!_container) return;
 
     switch (_mode) {
+      case 'edit-saved': _renderSavedEditor(); break;
       case 'editor':
         _renderEditorMode();
         break;
@@ -489,6 +500,7 @@ D. Local Councils`;
                     </svg>
                     ${saved ? qt("Open saved session", "Mở phiên đã lưu") : qt("Start studying", "Bắt đầu học")}
                   </button>
+                  <button type="button" class="hub-quiz-share-btn" data-action="edit" data-deck-id="${_escAttr(deck.id)}" aria-label="${_escAttr(qt('Edit deck: ','Sửa bộ đề: ') + deck.title)}" title="${qt('Edit deck','Sửa bộ đề')}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 10-1 4 4-1 8-8-3-3-8 8Zm6-6 3 3" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
                   <button class="hub-quiz-share-btn" data-action="share" data-deck-id="${_escAttr(deck.id)}"
                           title="${qt("Share this deck", "Chia sẻ bộ đề")}" aria-label="${qt("Share ", "Chia sẻ ")}${_escAttr(deck.title)}">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -668,6 +680,7 @@ D. Local Councils`;
       var action = btn.dataset.action;
       var id = btn.dataset.deckId;
       if (action === 'play') _handlePlayDeck(id);
+      else if (action === 'edit') _beginDeckEdit(id);
       else if (action === 'share') _handleShareDeck(id);
       else if (action === 'delete') _handleDeleteDeck(id);
     });
@@ -795,6 +808,108 @@ D. Local Councils`;
      (Modified from the original input mode — adds title field)
      ========================================================== */
 
+  // Edit an existing deck in place without replacing question/option identities or
+  // modifying a saved practice snapshot, notebook, marks, or submitted attempt.
+  function _beginDeckEdit(id) {
+    const deck = _getDeckById(id);
+    if (!deck) return;
+    editDraft = JSON.parse(JSON.stringify(deck));
+    editIndex = 0; _mode = 'edit-saved'; _renderApp();
+  }
+  function _draftRows() {
+    return editDraft.sections.flatMap(s => s.questions.map(q => ({ section: s.title, q })));
+  }
+  function _captureEdit() {
+    const f = _container?.querySelector('#sq-edit-form');
+    if (!f || !editDraft) return;
+    const val = id => f.querySelector('#sq-edit-' + id).value;
+    const { q } = _draftRows()[editIndex];
+    editDraft.title = val('title');
+    if (val('prompt') !== plain(q.text)) q.text = val('prompt').replace(/\r?\n/g,'<br />');
+    const inputs = f.querySelectorAll('[data-edit-option]');
+    const correct = f.querySelectorAll('[data-edit-correct]');
+    q.options.forEach((o, i) => {
+      if (inputs[i].value !== plain(o.text)) o.text = inputs[i].value.replace(/\r?\n/g,'<br />');
+      o.isCorrect = correct[i].checked;
+    });
+    for (const [key, id] of [['explanation','note'], ['imageUrl','image'], ['imageAlt','alt']]) {
+      const value = val(id).trim();
+      if (value) q[key] = value; else delete q[key];
+    }
+  }
+  function _renderSavedEditor() {
+    if (!editDraft) { _mode = 'library'; return _renderLibraryMode(); }
+    const items = _draftRows(), row = items[editIndex];
+    if (!row) { editDraft = null; _mode = 'library'; return _renderLibraryMode(); }
+    const q = row.q;
+    _container.innerHTML = `<div class="tab-content quiz-app"><form class="sq-edit-form glass-card" id="sq-edit-form" novalidate>
+      <header class="quiz-header-row"><h2 class="section-header">${qt('Edit deck','Sửa bộ đề')}</h2></header>
+      <label>${qt('Deck title','Tên bộ đề')}<input id="sq-edit-title" value="${_escAttr(editDraft.title)}" required></label>
+      <label>${qt('Choose a question','Chọn câu để sửa')}<select id="sq-edit-question">${items.map(({section,q: item},i) =>
+        `<option value="${i}" ${i === editIndex ? 'selected' : ''}>${i+1}. ${_esc(section)} · ${_esc(plain(item.text).slice(0,64))}</option>`).join('')}</select></label>
+      <label>${qt('Question','Câu hỏi')}<textarea id="sq-edit-prompt" rows="3" required>${_esc(plain(q.text))}</textarea></label>
+      <fieldset><legend>${qt('Answers · tick the correct option(s)','Đáp án · tích các lựa chọn đúng')}</legend>
+      ${q.options.map((o,i) => `<div class="sq-edit-choice"><label><input type="checkbox" data-edit-correct aria-label="${_escAttr(qt('Correct answer ','Đáp án đúng ') + o.letter)}" ${o.isCorrect ? 'checked' : ''}>${_esc(o.letter)}</label>
+      <textarea data-edit-option id="sq-edit-option-${i}" rows="1" aria-label="${_escAttr(qt('Answer ','Đáp án ') + o.letter)}" required>${_esc(plain(o.text))}</textarea></div>`).join('')}</fieldset>
+      <label>${qt('Image link (HTTPS)','Liên kết ảnh (HTTPS)')}<input id="sq-edit-image" type="url" maxlength="2048" placeholder="https://…" value="${_escAttr(q.imageUrl || '')}"></label>
+      <label>${qt('Image description','Mô tả ảnh')}<input id="sq-edit-alt" maxlength="240" value="${_escAttr(q.imageAlt || '')}"></label>
+      <button type="button" class="btn btn-ghost" id="sq-edit-remove-image">${qt('Remove image','X\u00f3a \u1ea3nh')}</button>
+      <div class="sq-edit-preview">${quizFigureHtml(q)}</div>
+      <label>Note · ${qt('explanation','giải thích')}<textarea id="sq-edit-note" rows="3">${_esc(q.explanation || '')}</textarea></label>
+      <p>${qt('Changes apply to new sessions. Saved sessions and submitted scores are kept as they were.', 'Thay đổi áp dụng cho lượt học mới. Phiên đang lưu và kết quả đã nộp vẫn giữ nguyên.')}</p>
+      <div role="alert" id="sq-edit-error"></div>
+      <div class="quiz-actions"><button class="btn btn-primary" type="submit">${qt('Save changes','Lưu thay đổi')}</button>
+      <button type="button" class="btn btn-ghost" id="sq-edit-cancel">${qt('Cancel','Hủy')}</button></div></form></div>`;
+    const form = _container.querySelector('#sq-edit-form');
+    form.querySelector('#sq-edit-question').onchange = e => {
+      _captureEdit(); editIndex = Number(e.target.value); _renderSavedEditor(); _container.querySelector('#sq-edit-question').focus();
+    };
+    form.querySelector('#sq-edit-cancel').onclick = () => { editDraft = null; _mode = 'library'; _renderApp(); };
+    function preview() {
+      const imageUrl = form.querySelector('#sq-edit-image').value.trim();
+      const imageAlt = form.querySelector('#sq-edit-alt').value.trim();
+      form.querySelector('.sq-edit-preview').innerHTML = quizFigureHtml({ imageUrl, imageAlt });
+    }
+    form.querySelector('#sq-edit-remove-image').onclick = () => {
+      form.querySelector('#sq-edit-image').value = '';
+      form.querySelector('#sq-edit-alt').value = '';
+      preview();
+    };
+    form.querySelector('#sq-edit-image').onchange = preview;
+    form.querySelector('#sq-edit-alt').onchange = preview;
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (form.dataset.saving) return;
+      _captureEdit();
+      if (!editDraft.title.trim()) { form.querySelector('#sq-edit-error').textContent = qt('Enter a title.','Nhập tên bộ đề.'); form.querySelector('#sq-edit-title').focus(); return; }
+      const rows = _draftRows();
+      for (let i = 0; i < rows.length; i++) {
+        const item = rows[i].q;
+        const msg = !plain(item.text).trim() || item.options.some(o => !plain(o.text).trim()) || !item.options.some(o => o.isCorrect)
+          ? qt('Enter a question, fill in every answer and tick at least one correct option.', 'Điền câu hỏi, các lựa chọn và tích ít nhất một đáp án đúng.')
+          : (item.imageUrl && !quizImageUrl(item.imageUrl)) || (item.imageAlt && (!item.imageUrl || item.imageAlt.length > 240))
+          ? qt('Check the HTTPS image link and its optional description. To remove the image, clear both fields.', 'Kiểm tra liên kết HTTPS và mô tả ảnh. Để xóa ảnh, hãy xóa cả hai ô.') : '';
+        if (msg) { editIndex = i; _renderSavedEditor(); _container.querySelector('#sq-edit-error').textContent = msg; return; }
+      }
+      editDraft.title = editDraft.title.trim();
+      const saved = editDraft, next = _decks.map(d => d.id === saved.id ? saved : d);
+      form.dataset.saving = '1';
+      const controls = [...form.querySelectorAll('input,select,textarea,button')];
+      controls.forEach(el => { el.disabled = true; });
+      try {
+        const status = await HubDB.saveQuizData({decks: next}, {id: saved.id, deck: saved}, libraryOwner);
+        if (_mode !== 'edit-saved' || editDraft !== saved || !_container) return;
+        _decks = next; editDraft = null; _mode = 'library'; _renderApp();
+        _showToast(status === 'pending' ? qt('Saved on this device; sync pending.','Đã lưu trên thiết bị; đang chờ đồng bộ.') : qt('Deck updated.','Đã cập nhật bộ đề.'));
+      } catch {
+        if (!form.isConnected) return;
+        form.querySelector('#sq-edit-error').textContent = qt('Not saved. Check storage or your connection, then retry.','Chưa lưu được. Kiểm tra dung lượng hoặc kết nối rồi thử lại.');
+        delete form.dataset.saving;
+        controls.forEach(el => { el.disabled = false; });
+      }
+    };
+  }
+
   function _renderEditorMode() {
     if (!_container) return;
 
@@ -832,6 +947,8 @@ D. Local Councils`;
             <code>'${qt("Section Title", "Tiêu đề phần")}</code> ${qt("starts a section —", "bắt đầu một phần —")}
             <code>${qt("*B. answer", "*B. đáp án")}</code> ${qt("marks the correct option.", "đánh dấu đáp án đúng.")}
             ${qt("Questions are separated by blank lines.", "Các câu hỏi cách nhau bằng dòng trống.")}
+            <p><code>Image: https://example.org/diagram.png</code><br><code>ImageAlt: ${qt("Diagram description", "Mô tả sơ đồ")}</code><br>
+            ${qt("Optional: put the image link below its question before A. The image is visible while answering, including in Test. Use a direct public HTTPS image URL; no local paths or attachments.", "Không bắt buộc: đặt liên kết ảnh dưới câu hỏi, trước A. Ảnh hiện ngay khi làm bài, kể cả Kiểm tra. Dùng URL HTTPS trực tiếp của ảnh; không dùng đường dẫn trên máy hay tệp đính kèm.")}</p>
             <p style="margin-top:.35rem;"><code>Note: ${qt("explanation", "gi\u1ea3i th\u00edch")}</code> ${qt("Optional, after the options; may span lines. Open the hint in Practice, or see it after submitting a Test.", "Kh\u00f4ng b\u1eaft bu\u1ed9c, sau c\u00e1c \u0111\u00e1p \u00e1n; c\u00f3 th\u1ec3 vi\u1ebft nhi\u1ec1u d\u00f2ng. M\u1edf g\u1ee3i \u00fd khi luy\u1ec7n t\u1eadp; khi ki\u1ec3m tra, Note ch\u1ec9 hi\u1ec7n sau khi n\u1ed9p.")}</p>
           </div>
         </div>
@@ -852,6 +969,7 @@ D. Local Councils`;
             </svg>
             ${qt("Save Deck", "Lưu bộ đề")}
           </button>
+          <button class="btn btn-ghost" id="sq-preview-images" type="button">${qt('Preview images','Xem trước ảnh')}</button>
           <button class="btn btn-ghost" id="hub-quiz-import-file-btn" type="button">
             ${qt("📂 Import File", "📂 Nhập tệp")}
           </button>
@@ -863,6 +981,7 @@ D. Local Councils`;
           </button>
         </div>
 
+        <section id="sq-image-previews" aria-live="polite"></section>
         <!-- Parse errors will appear here -->
         <div class="quiz-errors" id="quiz-errors" style="display:none;"></div>
       </div>
@@ -881,6 +1000,19 @@ D. Local Councils`;
     // Save Deck
     const btnSave = _container.querySelector('#btn-save-deck');
     if (btnSave) btnSave.addEventListener('click', () => _handleSaveDeck());
+
+    _container.querySelector('#sq-preview-images').onclick = () => {
+      const parsed = parseQuizText(_container.querySelector('#quiz-textarea').value);
+      const preview = _container.querySelector('#sq-image-previews');
+      preview.replaceChildren();
+      if (parsed.errors.length) { _showErrors(parsed.errors); return; }
+      _hideErrors();
+      const matches = parsed.sections.flatMap(s => s.questions).map((q,i) => ({q,i})).filter(r => r.q.imageUrl);
+      preview.innerHTML = matches.length ? matches.slice(0,10).map(({q,i}) =>
+        `<p>${qt('Question','Câu')} ${i+1}: ${_esc(plain(q.text))}</p>${quizFigureHtml(q)}`).join('') +
+        (matches.length > 10 ? `<p>${qt('Showing the first 10 images.','Đang hiển thị 10 ảnh đầu tiên.')}</p>` : '')
+        : _esc(qt('No question has an Image: line yet.','Chưa có câu nào có dòng Image:.'));
+    };
 
     // Load Sample
     const btnReset = _container.querySelector('#btn-reset-default');
@@ -994,6 +1126,7 @@ D. Local Councils`;
     // Show parse warnings (non-fatal)
     if (result.errors && result.errors.length > 0) {
       _showErrors(result.errors);
+      return; // Do not silently save only the valid subset.
     } else {
       _hideErrors();
     }
@@ -1615,6 +1748,22 @@ D. Local Councils`;
     if (attemptSaveState === 'failed') _showToast(qt("Could not save this attempt to the vault.", "Chưa lưu được lượt này vào Kho đề."));
   }
 
+  function _imageLoadFailed(event) {
+    if (!event.target.matches?.('img.sq-question-image')) return;
+    const notice = event.target.closest('figure')?.querySelector('.sq-image-failure');
+    if (notice) notice.hidden = false;
+  }
+
+  function quizFigureHtml(q) {
+    const url = quizImageUrl(q.imageUrl);
+    if (!url) return '';
+    const description = String(q.imageAlt || qt('Question illustration','Hình minh họa của câu hỏi')).slice(0,240);
+    return `<figure class="sq-question-figure"><a href="${_escAttr(url)}" target="_blank" rel="noopener noreferrer" aria-label="${_escAttr(qt('Open full-size image in a new tab: ','Xem ảnh gốc trong tab mới: ') + description)}">
+      <img class="sq-question-image" referrerpolicy="no-referrer" loading="lazy" decoding="async" src="${_escAttr(url)}" alt="${_escAttr(description)}"></a>
+      <p class="sq-image-failure" role="status" hidden>${qt('Image could not load. Open the original or update the link in Edit deck.', 'Kh\u00f4ng t\u1ea3i \u0111\u01b0\u1ee3c \u1ea3nh. H\u00e3y m\u1edf \u1ea3nh g\u1ed1c ho\u1eb7c c\u1eadp nh\u1eadt li\u00ean k\u1ebft trong S\u1eeda b\u1ed9 \u0111\u1ec1.')}</p>
+      <figcaption>${_esc(description)} · <a target="_blank" rel="noopener noreferrer" href="${_escAttr(url)}">${qt('Open original','Xem ảnh gốc')}</a></figcaption></figure>`;
+  }
+
   function renderQuestion(row, i) {
     const { q, key } = row;
     const status = statusOf(key);
@@ -1628,6 +1777,7 @@ D. Local Councils`;
       <header><span>${reviewing?.sectionTitle ? '' : _esc(row.section) + ' \u00b7 '}${qt("Question", "Câu")} ${i + 1}/${rows.length}</span>
       <button data-do="flag" aria-pressed="${!!flags[key]}">${flags[key] ? qt("★ Flagged", "★ Đã đánh dấu") : qt("☆ Flag", "☆ Đánh dấu")}</button></header>
       <h2 data-field="prompt">${fieldHtml(q, 'prompt', q.text)}</h2>
+      ${quizFigureHtml(q)}
       ${noteView === 'hint' ? `<div class="sq-imported-hint"><button type="button" data-do="hint" aria-expanded="${hintOpen}" aria-controls="sq-hint-${i}">${hintOpen ? qt("Hide hint (Note)", "\u1ea8n g\u1ee3i \u00fd (Note)") : qt("Show hint (Note)", "Xem g\u1ee3i \u00fd (Note)")}</button>
         <p id="sq-hint-${i}" data-field="why" style="white-space:pre-wrap;overflow-wrap:anywhere" ${hintOpen ? '' : 'hidden'}>${noteBody}</p></div>` : ''}
       <div class="sq-options">${q.options.map(o => {
@@ -2967,6 +3117,16 @@ ${answerKey || '(empty — solve the questions yourself)'}
    Each question: { text: string, options: [{ letter, text, isCorrect }] }
    ========================================================== */
 
+// One bounded HTTPS reference per prompt; never fetch or store image bytes in the deck.
+function quizImageUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048 || !/^https:\/\//i.test(value) || /[\s<>"\\\x00-\x1f\x7f]/.test(value)) return '';
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && u.hostname && !u.username && !u.password ? value : '';
+  } catch { return ''; }
+}
+const QUIZ_IMAGE_RE = /^(Image(?:Alt)?)\s*[:\uff1a]\s*(.*)$/i;
+
 function parseQuizText(rawText) {
   const errors = [];
   const sections = [];
@@ -3032,7 +3192,9 @@ function parseQuizText(rawText) {
     for (const block of blocks) {
       if (block.length === 0) continue;
 
-      const question = _parseQuestionBlock(block, section.title);
+      let question;
+      try { question = _parseQuestionBlock(block, section.title); }
+      catch (e) { errors.push(section.title + ': ' + (block[0] || '').slice(0, 48) + ' — ' + e.message); continue; }
       if (question) {
         section.questions.push(question);
       } else {
@@ -3074,7 +3236,7 @@ function _splitIntoBlocks(lines) {
       // A separated Note: still belongs to the previous question.
       let next = i + 1;
       while (next < lines.length && !lines[next].trim()) next++;
-      if (next < lines.length && QUIZ_NOTE_RE.test(lines[next].trim()) &&
+      if (next < lines.length && (QUIZ_NOTE_RE.test(lines[next].trim()) || QUIZ_IMAGE_RE.test(lines[next].trim())) &&
           currentBlock.some(value => QUIZ_OPTION_RE.test(value.trim()))) {
         i = next - 1;
         continue;
@@ -3098,12 +3260,25 @@ function _parseQuestionBlock(lines, sectionTitle) {
   const options = [];
   const noteLines = [];
   let hasCorrectAnswer = false;
+  let imageUrl = '', imageAlt = '', hasAlt = false;
   let inNote = false;
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
+    const media = trimmed.match(QUIZ_IMAGE_RE);
+    if (media) {
+      const value = media[2].trim();
+      if (media[1].toLowerCase() === 'image') {
+        if (imageUrl || !quizImageUrl(value)) throw new Error(qt("Use one direct HTTPS Image: link per question (up to 2048 characters, no credentials).","Mỗi câu dùng một dòng Image: chứa liên kết HTTPS trực tiếp (tối đa 2048 ký tự, không kèm thông tin đăng nhập)."));
+        imageUrl = value;
+      } else {
+        if (hasAlt || !value || value.length > 240) throw new Error(qt("Use one ImageAlt: description of 1–240 characters.","Mỗi câu dùng một mô tả ImageAlt: dài 1–240 ký tự."));
+        imageAlt = value; hasAlt = true;
+      }
+      continue;
+    }
     if (inNote) {
       noteLines.push(trimmed);
       continue;
@@ -3125,10 +3300,12 @@ function _parseQuestionBlock(lines, sectionTitle) {
     }
   }
 
+  if (hasAlt && !imageUrl) throw new Error(qt("ImageAlt: needs an Image: link.","ImageAlt: phải đi cùng liên kết Image:."));
   if (options.length < 2 || !hasCorrectAnswer) return null;
 
   return {
     text: questionLines.join('<br />'),
+    ...(imageUrl ? { imageUrl } : {}), ...(imageAlt ? { imageAlt } : {}),
     options,
     ...(noteLines.length ? { explanation: noteLines.join('\n') } : {})
   };
