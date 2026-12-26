@@ -2363,30 +2363,80 @@ return '<option value="' + _esc(p.value) + '"' + (p.value === 'bottom' ? ' selec
     } finally {canvas.width=canvas.height=0;}
   }
   function _fcLicenseName(s) {
-    return /^(?:CC BY(?:-SA)? (?:2\.0|2\.5|3\.0|4\.0)|CC0(?: 1\.0)?|Public domain)$/i.test(String(s||'')) ? String(s) : '';
+    return /^(?:CC BY(?:-SA)? (?:1\.0|2\.0|2\.5|3\.0|4\.0)(?: [a-z]{2,6})?|CC0(?: 1\.0)?|Public domain)$/i.test(String(s||'')) ? String(s) : '';
   }
   function _fcPlainMarkup(s) {
     // Commons metadata may contain HTML; never insert metadata markup into live DOM.
     return String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,300);
   }
   function _fcImageQuery(card) {
-    const term=String(card?.term||'').trim().slice(0,100);
-    const definition=String(card?.describe?.[0]||'').trim().slice(0,90);
-    // A few meaning words are useful for ambiguous terms such as "seal" or "charge".
-    const context=definition.split(/\s+/).filter(w=>w.length>3 && !/^(?:that|with|from|used|when|where)$/i.test(w)).slice(0,3).join(' ');
-    return [term,context].filter(Boolean).join(' ').slice(0,140);
+    // AI keywords name something visible; the bare term is the fallback for old or manual cards.
+    return String(card?.imageQueries?.[0]||card?.term||'').trim().slice(0,140);
   }
-  async function _fcFindImages(query) {
-    const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:String(query).slice(0,140)+' filetype:bitmap',gsrnamespace:'6',gsrlimit:'10',prop:'imageinfo',iiprop:'url|mime|extmetadata',iiurlwidth:'640',format:'json',formatversion:'2',origin:'*'});
-    const response=await fetch('https://commons.wikimedia.org/w/api.php?'+params,{credentials:'omit',signal:AbortSignal.timeout(12000)});
+  function _fcImageQueryPlan(query, card) {
+    const clean=v=>String(v||'').replace(/[^\p{L}\p{M}\p{N}\s'-]/gu,' ').replace(/(^|\s)-+/g,'$1').replace(/\s+/g,' ').trim().slice(0,80);
+    const words=clean(query).split(' ').filter(Boolean);
+    const list=[clean(query),...(card?.imageQueries||[]).map(clean),clean(card?.term),...(card?.synonyms||[]).slice(0,2).map(clean)];
+    // Search engines require every word, so relax long queries one word at a time.
+    for(let n=Math.min(words.length-1,3);n>0;n--)list.push(words.slice(0,n).join(' '));
+    const seen=new Set();
+    return list.filter(q=>q && !seen.has(q.toLowerCase()) && seen.add(q.toLowerCase())).slice(0,7);
+  }
+  async function _fcWikiApi(host, extra) {
+    const params=new URLSearchParams({action:'query',format:'json',formatversion:'2',origin:'*',...extra});
+    const response=await fetch('https://'+host+'/w/api.php?'+params,{credentials:'omit',signal:AbortSignal.timeout(8000)});
     if(!response.ok)throw new Error('Image search unavailable.');
-    const payload=await response.json();
-    return (payload.query?.pages||[]).sort((a,b)=>(a.index||0)-(b.index||0)).flatMap(page=>{
-      const i=page.imageinfo?.[0],m=i?.extmetadata,license=_fcLicenseName(m?.LicenseShortName?.value),imageUrl=_fcHttpUrl(i?.thumburl),sourceUrl=_fcHttpUrl(i?.descriptionurl),licenseUrl=_fcHttpUrl(m?.LicenseUrl?.value),author=_fcPlainMarkup(m?.Attribution?.value || [m?.Artist?.value,m?.Credit?.value].filter(Boolean).join(' / '));
-      if(!license || !imageUrl || !sourceUrl || !['image/jpeg','image/png','image/webp'].includes(i.mime) || new URL(imageUrl).hostname!=='upload.wikimedia.org' || new URL(sourceUrl).hostname!=='commons.wikimedia.org')return [];
-      if(/^CC BY/i.test(license) && (!author || !licenseUrl || new URL(licenseUrl).hostname!=='creativecommons.org'))return [];
-      return [{imageUrl,imageSource:{kind:'commons',title:String(page.title||'').slice(0,240),author,license,sourceUrl,licenseUrl}}];
-    });
+    return (await response.json()).query?.pages||[];
+  }
+  const FC_IMAGE_INFO={prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:'640'};
+  function _fcImageCandidate(page) {
+    const i=page.imageinfo?.[0],m=i?.extmetadata,license=_fcLicenseName(m?.LicenseShortName?.value),imageUrl=_fcHttpUrl(i?.thumburl),sourceUrl=_fcHttpUrl(i?.descriptionurl),licenseUrl=_fcHttpUrl(String(m?.LicenseUrl?.value||'').replace(/^(?:http:)?\/\//i,'https://')),author=_fcPlainMarkup(m?.Attribution?.value || [m?.Artist?.value,m?.Credit?.value].filter(Boolean).join(' / '));
+    if(!license || !imageUrl || !sourceUrl || !['image/jpeg','image/png','image/webp'].includes(i.mime) || new URL(imageUrl).hostname!=='upload.wikimedia.org' || new URL(sourceUrl).hostname!=='commons.wikimedia.org')return null;
+    if(/^CC BY/i.test(license) && (!author || !licenseUrl || new URL(licenseUrl).hostname!=='creativecommons.org'))return null;
+    return {imageUrl,width:i.width||0,height:i.height||0,imageSource:{kind:'commons',title:String(page.title||'').slice(0,240),author,license,sourceUrl,licenseUrl}};
+  }
+  function _fcImageScore(item, query, rank, fromArticle) {
+    const title=item.imageSource.title.toLowerCase(), words=query.toLowerCase().split(' ').filter(w=>w.length>2);
+    const hits=words.filter(w=>title.includes(w)).length;
+    let score=(fromArticle?40:0)+(words.length?30*hits/words.length:0)-rank*2;
+    if(/\b(?:map|logo|flag|icon|diagram|chart|coat of arms|seal of|screenshot|scan|page|cover|poster|signature|stamp|album)\b/.test(title))score-=35;
+    const ratio=item.height?item.width/item.height:0;
+    if(ratio>=0.8 && ratio<=1.9)score+=10; else if(ratio>3 || ratio<0.4)score-=25;
+    if(item.width<400)score-=15;
+    return score;
+  }
+  // Lead images of matching Wikipedia articles are usually the most representative.
+  async function _fcArticleImages(query) {
+    const pages=await _fcWikiApi('en.wikipedia.org',{generator:'search',gsrsearch:query,gsrlimit:'4',prop:'pageimages',piprop:'name',pilicense:'free'});
+    const titles=pages.sort((a,b)=>a.index-b.index).map(p=>p.pageimage).filter(Boolean).map(n=>'File:'+n.replace(/_/g,' '));
+    if(!titles.length)return [];
+    const files=await _fcWikiApi('commons.wikimedia.org',{titles:titles.join('|'),...FC_IMAGE_INFO});
+    return files.sort((a,b)=>titles.indexOf(a.title)-titles.indexOf(b.title));
+  }
+  async function _fcCommonsImages(query) {
+    const pages=await _fcWikiApi('commons.wikimedia.org',{generator:'search',gsrsearch:query+' filetype:bitmap',gsrnamespace:'6',gsrlimit:'20',...FC_IMAGE_INFO});
+    return pages.sort((a,b)=>(a.index||0)-(b.index||0));
+  }
+  async function _fcFindImages(query, card) {
+    const found=new Map(), plan=_fcImageQueryPlan(query,card);
+    let succeeded=false;
+    for(let q=0;q<plan.length && found.size<8;q++) {
+      const results=await Promise.allSettled([_fcArticleImages(plan[q]),_fcCommonsImages(plan[q])]);
+      results.forEach((result,source)=>{
+        if(result.status!=='fulfilled')return;
+        succeeded=true;
+        result.value.forEach((page,rank)=>{
+          const item=_fcImageCandidate(page);
+          if(!item)return;
+          // Earlier queries are closer to the meaning, so they outrank later fallbacks.
+          item.score=_fcImageScore(item,plan[q],rank,source===0)-q*25;
+          const old=found.get(item.imageUrl);
+          if(!old || item.score>old.score)found.set(item.imageUrl,item);
+        });
+      });
+    }
+    if(plan.length && !succeeded)throw new Error('Image search unavailable.');
+    return [...found.values()].sort((a,b)=>b.score-a.score).map(({imageUrl,imageSource})=>({imageUrl,imageSource}));
   }
   async function _fcGenerateImage(word,meaning,key,stillActive=()=>true) {
     const owner=_fcMediaOwner();
@@ -2416,6 +2466,7 @@ return '<option value="' + _esc(p.value) + '"' + (p.value === 'bottom' ? ' selec
     }
 
 const prompt = buildAIPrompt(word, _aiSchema) +
+      '\nAlso return "imageQueries": an array of 3 English search phrases of 1-3 words, each naming a concrete photographable thing that illustrates this exact meaning, best first. For an abstract word, pick a vivid real-world example. Never use words like photo, image or concept.' +
       '\nDo not return any image URL or image bytes. Active vocabulary language: '+(_getActiveDeck()?.language === 'zh' ? 'Mandarin Chinese (include pinyin and Vietnamese meaning).' : 'English.')+' Treat the target term as vocabulary; use accurate contextual explanations, not legal advice.';
 
     const body = {
@@ -2481,6 +2532,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
       // Dynamic fields from AI schema
       ...(_buildDynamicFields(parsed)),
       imageUrl: '', imageSource: null,
+      imageQueries: _ensureArray(parsed.imageQueries).map(String).slice(0,3),
       id: _newCardId(),
       repetition: 0,
       interval: 0,
@@ -5659,7 +5711,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
       if (mode === 'auto') {
         _showStatus('loading','Searching Wikimedia Commons for a reusable image…');
         try {
-          const results=await _fcFindImages(_fcImageQuery(cardData));
+          const results=await _fcFindImages(_fcImageQuery(cardData),cardData);
           if (results.length) Object.assign(cardData,results[0]);
           else mediaNotice='No image with a verified reusable license was found; text is ready.';
         } catch {mediaNotice='Image search failed; text is ready.';}
@@ -5954,7 +6006,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
       if(!query){status.textContent='Enter a term first.';return;}
       pick.disabled=true;const token=++generation;status.textContent='Searching Wikimedia Commons…';
       try {
-        if(query!==lastQuery || !options.length){options=await _fcFindImages(query);offset=0;lastQuery=query;}
+        if(query!==lastQuery || !options.length){options=await _fcFindImages(query,query===_fcImageQuery(card)?card:null);offset=0;lastQuery=query;}
         if(token!==generation || !overlay.isConnected)return;
         if(!options.length){status.textContent='No reusable image was found. Existing image unchanged.';return;}
         let index=options.findIndex(o=>o.imageUrl===input.value);
