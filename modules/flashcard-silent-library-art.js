@@ -397,6 +397,12 @@ const SilentLibraryArt = (() => {
     }
     const pen={layer,on,box,dot,line,poly,oval,glow,star,gem,ring,book,text};
     c=main;
+    if(level>=8){
+      if(!portrait)return SilentAbyss.create(pen,main,level);
+      main.translate(140,145);
+      SilentBeasts.draw(pen,main,level,{t:.9,phase:1,entry:1,hit:0,strike:0,cast:0,lite:true,b:{pair:[1,1],chains:0,target:0}});
+      return;
+    }
     if(portrait){
       if(level<4)[worm,owl,spider,monarch][level](.8,0,0);
       else {
@@ -438,7 +444,7 @@ const SilentLibraryArt = (() => {
     };
   }
   function portrait(canvas,level,locked){
-    const size=level<4?96:216;
+    const size=level<4?96:level<8?216:284;
     const source=layer(size,size);
     create(source.canvas,level,true);
     const out=canvas.getContext('2d');
