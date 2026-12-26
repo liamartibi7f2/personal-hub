@@ -15,11 +15,11 @@ const SilentLibraryArt = (() => {
     canvas.width=w; canvas.height=h;
     return canvas.getContext('2d');
   }
-  function create(canvas,level) {
+  function create(canvas,level,portrait=false) {
     const main=canvas.getContext('2d'), bg=layer(320,180), sprite=layer(96,96), hero=layer(48,48);
     main.imageSmoothingEnabled=false;
     let c=bg;
-    const [shade,mid,light,white]=palettes[level];
+    const [shade,mid,light,white]=palettes[level%4];
     let seed=97;
     const rnd=n=>(seed=seed*16807%2147483647)%n;
     function box(x,y,w,h,color) {
@@ -183,7 +183,7 @@ const SilentLibraryArt = (() => {
       glow(145,72,83,light,.16);
     }
     const candles=[[14,100,12],[24,104,8],[99,120,10],[191,119,11],[299,97,15],[308,103,9],[34,157,12],[40,163,7],[281,163,11]];
-    scene();
+    if(level<4 && !portrait)scene();
     function book(x,y,w){
       for(const s of [-1,1]){
         c.save();c.translate(round(x),round(y));c.scale(s,1);
@@ -434,8 +434,25 @@ const SilentLibraryArt = (() => {
         }
       }
     }
+    // Both chapters share the pixel grid, glyphs and the same animated librarian.
+    function on(ctx,render){
+      const prior=c;
+      c=ctx;ctx.save();
+      try{render()}finally{ctx.restore();c=prior}
+    }
+    const pen={layer,on,box,dot,line,poly,oval,glow,star,gem,ring,book,player,text};
+    c=main;
+    if(portrait){
+      if(level<4)[worm,owl,spider,monarch][level](.8,0,0);
+      else {
+        main.translate(108,188);
+        SilentLibraryBosses.draw(pen,main,level,{t:.8,ratio:1,cast:0,strike:0,phase:1,armor:3,entry:1,fall:0});
+      }
+      return;
+    }
+    if(level>=4)return SilentCitadel.create(pen,main,level);
     // Time is supplied by the game clock, never by independent effect timers.
-    return function draw(time,ratio,charge,event,still,lite){
+    return function draw(time,ratio,charge,event,still,lite,info={}){
       const t=still?0:time/1000,dt=event?(time-event.at)/1000:5;
       const hit=event?.damage>0, dying=ratio===0, impact=dt-.32;
       const flash=hit && impact>=0 && impact<.11 && !still;
@@ -456,6 +473,7 @@ const SilentLibraryArt = (() => {
       const bx=238+(hit?round(recoil*6):-round(recoil*12)),by=99+round(sin(t*2)*3);
       oval(66,149,19,3,ink);oval(243,149,33,4,ink);
       if(!lite){glow(bx,by,65,mid,.45);glow(77,122,25,'#23dcca',.19)}
+      SilentLibraryEffects.aura(pen,66,149,t,info.combo||0,still,lite);
       c=hero;c.clearRect(0,0,48,48);c.save();player(t,hit&&dt<.45&&!still?sin(dt*7):0);c.restore();
       c=main;c.drawImage(hero.canvas,43-(hit?0:round(recoil*5)),104);
       c=sprite;c.clearRect(0,0,96,96);
@@ -478,6 +496,10 @@ const SilentLibraryArt = (() => {
         const r=3+round(cast*9);
         glow(190,100,30,light);ring(190,100,r+4,r+4,light);
         spell(190,100,t,r);
+      }
+      if(flash&&!lite){
+        ring(222,91,round(6+impact*146),round(4+impact*118),light);
+        for(let i=0;i<5;i++)star(222+cos(i*5)*21,91+sin(i*5)*17,2,white);
       }
       if(dt>1.5||!event)return;
       if(hit && dt<.55 && !still){
@@ -515,5 +537,17 @@ const SilentLibraryArt = (() => {
       }
     };
   }
-  return {create};
+  function portrait(canvas,level,locked){
+    const size=level<4?96:216;
+    const source=layer(size,size);
+    create(source.canvas,level,true);
+    const out=canvas.getContext('2d');
+    out.imageSmoothingEnabled=false;
+    out.drawImage(source.canvas,0,0,canvas.width,canvas.height);
+    if(locked){
+      out.globalCompositeOperation='source-in';
+      out.fillStyle='#79768e';out.fillRect(0,0,canvas.width,canvas.height);
+    }
+  }
+  return {create,portrait};
 })();

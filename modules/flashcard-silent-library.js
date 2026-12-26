@@ -5,7 +5,11 @@ const SilentLibrary = (() => {
     {name:'Mọt Mực', count:8, pace:1, story:'Nó ăn mất những từ cuối cùng trong sách. Điền từ còn thiếu để lấy lại từng trang.'},
     {name:'Cú Đồng Hồ', count:10, pace:.9, story:'Đôi cánh đồng gõ nhịp giữa các giá sách. Mỗi câu chỉ còn 90% thời gian.'},
     {name:'Nhện Dệt Chữ', count:12, pace:.8, story:'Tơ đỏ đã giăng kín kho sách. Gõ đúng từ để cắt đứt từng sợi tơ.'},
-    {name:'Vua Vô Danh', count:15, pace:.7, story:'Vị vua cuối cùng đã xóa tên mình khỏi sử sách. Phá lời nguyền trên cuốn sách của ông.'}
+    {name:'Vua Vô Danh', count:15, pace:.7, story:'Vị vua cuối cùng đã xóa tên mình khỏi sử sách. Phá lời nguyền trên cuốn sách của ông.'},
+    {name:'Thạch Vệ Cổ Thành',count:15,pace:.68,seconds:10.5,intro:2500,place:'Cổng thành',story:'Phá 3 lớp giáp bằng đòn đúng (1 lớp) hoặc đúng nhanh (2 lớp). Lõi lộ trong 3 lượt rồi hồi 2 giáp. Gợi ý không phá giáp.'},
+    {name:'Kình Ngư Bão Tố',count:15,pace:.66,seconds:10.2,intro:2900,place:'Cầu mây',story:'Đúng nhanh giảm 1 điện tích. Đúng thường tăng 1, sai hoặc gợi ý tăng 2. Đủ 5, trả lời trong 70% thời gian để phản sét.'},
+    {name:'Bạch Lộc Nhật Kính',count:15,pace:.64,seconds:9.9,intro:3000,place:'Vườn nhật kính',story:'Sau 3 lượt, hai câu dùng chung 85% tổng thời gian. Đúng cả hai gây 300 sát thương, hoặc 150 nếu dùng gợi ý.'},
+    {name:'Long Đế Thực Nhật',count:15,pace:.62,seconds:9.6,intro:4200,place:'Đỉnh thiên thành',story:'Phá giáp. Dưới 70% máu, phản lửa sau mỗi 3 lượt. Từ 35%, giải cặp câu liên kết. Đòn không gợi ý mạnh thêm 25%.'}
   ];
   const norm = s => s.normalize('NFC').trim().replace(/\s+/gu,' ').toLowerCase();
   const glyphs = s => Array.from(s.normalize('NFC')).filter(x=>/\S/u.test(x));
@@ -38,6 +42,82 @@ const SilentLibrary = (() => {
     }
     return null;
   }
+  // Pure match state. Neither reviews nor saved chapter progress are touched here.
+  function encounter(index){
+    const battle={armor:index===4?3:index===7?2:0,open:0,charge:0,phase:1,turns:0,
+      combo:0,words:[],link:null,counter:false};
+    function mode(){
+      if(index===7)return battle.lastBreath?'fire':['','armor','fire','mirror'][battle.phase];
+      return ['armor','storm','mirror'][index-4];
+    }
+    function prepare(){
+      battle.counter=(mode()==='storm'&&battle.charge>=5)||(mode()==='fire'&&battle.turns>=3);
+      if(mode()==='mirror'&&!battle.link&&battle.turns>=(index===7?0:3)){
+        battle.link={part:1,first:null,left:0};
+      }
+    }
+    function describe(){
+      switch(mode()){
+        case 'armor': return battle.armor?'Giáp đá  '+('◆ '.repeat(battle.armor))+' · Giảm 30%':
+          'Lộ lõi · +50% sát thương · '+battle.open+' lượt';
+        case 'storm': return battle.counter?'Thiên Lôi · Phản sét 200':'Điện tích  '+battle.charge+'/5'+(battle.charge>=5?' · Sắp có sét!':'');
+        case 'fire': return battle.counter?'Hơi thở nhật thực · Phản lửa 200':'Nhật thực · Phun lửa sau '+(3-battle.turns)+' lượt';
+        case 'mirror': return (battle.link?'Liên kết '+battle.link.part+'/2 · Chung giờ':'Liên kết sau '+(3-battle.turns)+' lượt')+(index===7?' · +25%':'');
+        default:return 'Điền từ còn thiếu';
+      }
+    }
+    function resolve(base,hint,term,hp,total,expired){
+      const skill=mode(),ok=base>0,fast=base===150;
+      const event={base,skill,ok,fast,counter:battle.counter,link:battle.link?.part,damage:base};
+      battle.combo=ok?battle.combo+1:0;
+      if(ok)battle.words.push(term);
+      battle.turns++;
+      if(skill==='armor'){
+        if(battle.armor){
+          event.damage=Math.round(base*.7);
+          battle.armor=Math.max(0,battle.armor-(fast?2:base===100?1:0));
+          if(!battle.armor){battle.open=3;event.break=true}
+        }else{
+          event.damage=base*1.5;
+          if(--battle.open===0)battle.armor=2;
+        }
+      }else if(battle.counter){
+        battle.lastBreath=false;
+        battle.charge=battle.turns=0;
+        if(ok)event.damage=200;
+      }else if(skill==='storm'){
+        battle.charge=Math.max(0,Math.min(5,battle.charge+(fast?-1:base===100?1:2)));
+      }else if(skill==='mirror'){
+        const link=battle.link;
+        if(link){
+          if(link.part===1&&!expired){
+            link.first={base,hint};link.part=2;
+          }else{
+            if(ok && link.first?.base){
+              // The first hit was already paid. Only award the balance of the pair.
+              event.damage=(hint||link.first.hint?150:300)-link.first.base;
+              event.paired=true;
+            }
+            battle.link=null;battle.turns=0;
+          }
+        }
+        if(index===7&&!hint)event.damage=Math.round(event.damage*1.25);
+      }
+      if(index===7){
+        const left=(hp-event.damage)/total;
+        const phase=left>.70?1:left>.35?2:3;
+        if(phase!==battle.phase){
+          // A fire charge earned on the threshold hit must resolve before the mirrors.
+          battle.lastBreath=battle.phase===2 && battle.turns>=3;
+          battle.phase=phase;battle.turns=battle.lastBreath?3:0;
+          battle.armor=battle.open=0;
+          event.transition=phase;
+        }
+      }
+      return event;
+    }
+    return {battle,prepare,describe,resolve};
+  }
   function mount(host,deck,owner,hooks){
     const seen=new Set(),pool=[];
     for(const card of deck.cards){
@@ -50,7 +130,8 @@ const SilentLibrary = (() => {
     let level=Math.min(cleared,levels.length-1),config,draw,count,frame,previous,lastPaint;
     let state='ready',paused=false,elapsed=0,phaseEnd,remaining,duration,limit,startTime;
     let round,queue,retries,current,hearts,hp,total,attempts,correct,speed,hinted,event;
-    let staticScene=false;
+    let staticScene=false,match,reserved,introStart;
+    const stillMode=()=>motion.matches||document.body.classList.contains('theme-optimized');
     const missed=new Map(), pending=new Set();
     const controls=new AbortController(),opts={signal:controls.signal};
     const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -67,7 +148,7 @@ const SilentLibrary = (() => {
           <div><b data-el="hearts"></b><small data-el="turn"></small></div>
           <strong data-el="clock"></strong>
           <div><div class="fc-sl-line"><b data-el="boss"></b><span data-el="hp"></span></div>
-          <div class="fc-sl-track"><i data-el="bar"></i></div></div>
+          <div class="fc-sl-track"><i data-el="trail"></i><i data-el="bar"></i></div></div>
         </div>
       </div>
       <div class="fc-sl-panel" data-el="panel"></div>
@@ -83,8 +164,10 @@ const SilentLibrary = (() => {
     function resize(){
       const style=getComputedStyle(host);
       const available=host.clientWidth-parseFloat(style.paddingRight)-parseFloat(style.paddingLeft);
-      const scale=Math.max(1,Math.min(4,Math.floor(available/320),Math.floor((innerHeight-(innerHeight<900?360:390))/180)));
-      root.style.setProperty('--sl-width',scale*320+'px');
+      const outdoor=stage.width===400;
+      const overhead=outdoor?(innerHeight<820?254:330):(innerHeight<900?360:390);
+      const scale=Math.max(1,Math.min(4,Math.floor(available/stage.width),Math.floor((innerHeight-overhead)/stage.height)));
+      root.style.setProperty('--sl-width',Math.min(available,scale*stage.width)+'px');
     }
     resize();
     const observer=new ResizeObserver(resize);
@@ -98,10 +181,10 @@ const SilentLibrary = (() => {
     function hud(){
       el('hearts').textContent='♥'.repeat(hearts)+'♡'.repeat(5-hearts);
       el('hearts').setAttribute('aria-label',hearts+' tim');
-      el('turn').textContent=state==='ready'?count+' từ':'Lượt '+(attempts+(state==='ask'?1:0));
+      el('turn').textContent=state==='ready'||state==='intro'?count+' từ':'Lượt '+(attempts+(state==='ask'?1:0))+(match.battle.combo>=2?'  ·  ×'+match.battle.combo:'');
       el('boss').textContent=config.name;
       el('hp').textContent=hp+' / '+total;
-      el('bar').style.width=(total?100*hp/total:0)+'%';
+      for(const id of ['trail','bar'])el(id).style.transform='scaleX('+(total?hp/total:0)+')';
       el('clock').textContent=clock(remaining);
     }
     function ready(index){
@@ -109,19 +192,31 @@ const SilentLibrary = (() => {
       state='ready'; level=index;config=levels[level];
       count=Math.min(pool.length,config.count);
       total=hp=count*100;hearts=5;elapsed=0;event=null;
-      remaining=duration=count*15000*config.pace;
+      remaining=duration=count*(config.seconds?1000*config.seconds:15000*config.pace);
+      match=encounter(level);
+      stage.width=level<4?320:400;stage.height=level<4?180:225;
+      root.classList.toggle('fc-sl-outdoor',level>=4);
+      stage.setAttribute('aria-label',(config.place||'Thư viện')+' · '+config.name);
+      resize();
       draw=SilentLibraryArt.create(stage,level);
       root.dataset.level=level;
       root.dataset.state=state;
       action('pause').disabled=true;
       hud();
-      panel.innerHTML=`<nav aria-label="Cấp đấu">${levels.map((l,i)=>
-        `<button data-do="level" data-index="${i}" aria-pressed="${level===i}" ${i>cleared?'disabled':''}>
-          <span>${i<cleared?'✓ ':''}Cấp ${i+1}</span>${l.name}</button>`).join('')}</nav>
-        <div class="fc-sl-intro"><div><p>${config.story}</p>
-          <small>${count} từ · ${Math.round(100*config.pace)}% thời gian · 5 tim</small></div>
+      const path=(start,title)=>`<div class="fc-sl-path"><strong>${title}</strong>
+        <nav aria-label="${title}">${levels.slice(start,start+4).map((l,j)=>{
+          const i=j+start;
+          return `<button data-do="level" data-index="${i}" aria-pressed="${level===i}" ${i>cleared?'disabled':''}
+            title="${l.name} · ${i>cleared?'Thắng cấp '+i+' để mở':i<cleared?'Đã vượt':'Đã mở'}">
+            <canvas width="48" height="48" aria-hidden="true"></canvas>
+            <div><span>${i<cleared?'✓ ':i>cleared?'◇ ':'◆ '}Cấp ${i+1}</span>${l.name}</div></button>`;
+        }).join('')}</nav></div>`;
+      panel.innerHTML=`<div class="fc-sl-intro"><div><p>${config.story}</p>
+          <small>${count} từ · ${Math.round(100*config.pace)}% thời gian · 5 tim · Đánh bằng Enter</small></div>
           <button data-do="start" class="fc-sl-primary">Vào trận →</button></div>
-        <p class="fc-sl-tips">Nhấn Enter để đánh · Đúng nhanh 150 · Đúng 100 · Có gợi ý 50</p>`;
+        ${path(0,'I · Thư viện cổ')}${path(4,'II · Pháo đài đón bình minh')}
+        <p class="fc-sl-tips">Đúng nhanh 150 · Đúng 100 · Có gợi ý 50 · Esc tạm dừng</p>`;
+      panel.querySelectorAll('nav canvas').forEach((canvas,i)=>SilentLibraryArt.portrait(canvas,i,i>cleared));
       if(pool.length<8){
         panel.innerHTML=`<h3>Chỉ có ${pool.length}/8 từ hợp lệ</h3>
           <p>Hãy thêm câu có ___ hoặc ví dụ chứa từ cần học cho ít nhất ${8-pool.length} từ khác nhau.</p>
@@ -140,6 +235,16 @@ const SilentLibrary = (() => {
       hp=total;hearts=5;remaining=duration;
       correct=attempts=speed=elapsed=0;event=null;
       action('pause').disabled=false;
+      match=encounter(level);reserved=null;
+      root.dataset.skill='';
+      if(level>=4 && !stillMode()){
+        state='intro';root.dataset.state=state;introStart=elapsed;
+        panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương II · ${config.place}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
+        action('skip').focus({preventScroll:true});
+        hud();animate();
+      }else play();
+    }
+    function play(){
       panel.innerHTML=`
         <div class="fc-sl-line"><small data-el="questionNo"></small><b data-el="seconds"></b></div>
         <div class="fc-sl-track"><i data-el="timer"></i></div>
@@ -152,21 +257,37 @@ const SilentLibrary = (() => {
         <div class="fc-sl-msg" role="status" data-el="message"></div>`;
       next();animate();
     }
+    function take(turn,exclude){
+      if(retries.length && retries[0].after<=turn)return retries.shift().q;
+      if(!queue.length){
+        const eligible=round.filter(q=>!retries.some(r=>r.q===q));
+        queue=shuffle(eligible.filter(q=>q!==exclude));
+        // Keep the original refill order. Only omit an unanswered first half of a pair.
+        if(turn===attempts && eligible.includes(exclude))queue.push(exclude);
+      }
+      return queue.shift();
+    }
+    function budget(q){
+      const ms=(6000+600*q.letters.length)*config.pace;
+      return level>=4?Math.max(4000,ms):ms;
+    }
     function next(){
       state='ask';root.dataset.state=state;
-      // A failed word is reserved until exactly three other attempts have passed.
-      if(retries.length && retries[0].after<=attempts)current=retries.shift().q;
-      else {
-        if(!queue.length){
-          const eligible=round.filter(q=>!retries.some(r=>r.q===q));
-          queue=shuffle(eligible.filter(q=>q!==current));
-          if(eligible.includes(current))queue.push(current);
-        }
-        current=queue.shift();
-      }
+      match.prepare();
+      current=reserved||take(attempts,current);
+      reserved=null;
       hinted=false;startTime=elapsed;
-      limit=(6000+600*current.letters.length)*config.pace;
-      el('questionNo').textContent='Cấp '+(level+1)+'  ·  Điền từ còn thiếu';
+      const b=match.battle;
+      limit=budget(current);
+      if(b.counter)limit=Math.max(4000,limit*.7);
+      if(b.link){
+        if(b.link.part===1){
+          reserved=take(attempts+1,current);
+          limit=.85*(limit+budget(reserved));
+        }else limit=b.link.left;
+      }
+      root.dataset.skill=b.counter?'counter':b.link?'link':'normal';
+      el('questionNo').textContent='Cấp '+(level+1)+'  ·  '+match.describe();
       const gap=document.createElement('mark');gap.textContent='___';
       el('sentence').replaceChildren(current.parts[0],gap,current.parts[1]);
       el('sentence').scrollTop=0;
@@ -191,14 +312,24 @@ const SilentLibrary = (() => {
       const spent=elapsed-startTime;
       const ok=!timeout && answer===norm(current.term);
       timer();
-      const damage=ok?(hinted?50:spent<=limit*.4?150:100):0;
-      event={damage,at:elapsed,letters:current.letters.slice(0,40)};
+      const base=ok?(hinted?50:spent<=limit*.4?150:100):0;
+      const link=match.battle.link;
+      if(link?.part===1){
+        link.left=Math.max(0,limit-spent);
+        if(timeout){queue.unshift(reserved);reserved=null}
+      }
+      event=match.resolve(base,hinted,current.term,hp,total,timeout);
+      event.at=elapsed;event.letters=current.letters.slice(0,40);event.previousRatio=hp/total;
+      const {damage}=event;
       attempts++;
       input.readOnly=action('hint').disabled=action('submit').disabled=true;
       if(ok){
         hp=Math.max(0,hp-damage);correct++;speed+=spent;
-        el('message').textContent=(damage===150?'Đúng nhanh!':'Chính xác!')+'  −'+damage+' HP';
-        state=hp?'hit':'win';phaseEnd=elapsed+(hp?510:1570);
+        const label=event.break?'Vỡ giáp!':event.counter?'Phản đòn!':event.paired?'Liên kết hoàn tất!':event.fast?'Đúng nhanh!':'Chính xác!';
+        const warning=match.battle.charge>=5?' · Sắp có sét!':event.transition===2?' · Nhật thực':match.battle.lastBreath?' · Sắp phun lửa!':event.transition===3?' · Lộ lõi mặt trời':'';
+        el('message').textContent=label+(damage?'  −'+damage+' HP':'')+warning;
+        state=hp?'hit':'win';
+        phaseEnd=elapsed+(hp?(event.transition?1050:510):(level===7&&!stillMode()?4700:level>=4?2160:1570));
       }else{
         hearts--;
         missed.set(current.card.id,current);pending.add(current.card.id);
@@ -215,9 +346,18 @@ const SilentLibrary = (() => {
         cleared=level+1;
         try{localStorage.setItem(storageKey,String(cleared))}catch{}
       }
+      if(won && level===7){
+        state='dawn';root.dataset.state=state;
+        panel.innerHTML='<div class="fc-sl-intro"><div><small>Chương II hoàn thành</small><h2>Bình minh đã trở lại</h2><p>Bạn đã giải phóng pháo đài.</p></div><button class="fc-sl-primary" data-do="summary">Xem kết quả →</button></div>';
+        hud();paint(true);action('summary').focus({preventScroll:true});return;
+      }
+      summary(won);
+    }
+    function summary(won){
+      state='result';root.dataset.state=state;
       const advance=won && level+1<levels.length;
       panel.innerHTML=`<div class="fc-sl-result"><div>
-        <h2>${won?(advance?'Chiến thắng!':'Thư viện đã được giải cứu!'):(hearts?'Hết giờ trận':'Đã hết tim')}</h2>
+        <h2>${won?(level===3?'Thư viện đã được giải cứu!':advance?'Chiến thắng!':'Pháo đài đã được giải phóng!'):(hearts?'Hết giờ trận':'Đã hết tim')}</h2>
         <p>${attempts?Math.round(correct/attempts*100):0}% chính xác (${correct}/${attempts}) · ${correct?(speed/correct/1000).toFixed(1)+' giây/câu đúng':'Chưa có câu đúng'}</p>
         </div><div class="fc-sl-buttons"><button data-do="retry">Đấu lại</button>
         <button class="fc-sl-primary" data-do="${advance?'advance':'levels'}">${advance?'Cấp '+(level+2)+' →':'Chọn cấp'}</button></div></div>
@@ -239,8 +379,12 @@ const SilentLibrary = (() => {
     function tick(now){
       const delta=Math.max(0,now-previous);previous=now;
       elapsed+=delta;
-      if(state==='ready'||state==='result')return;
-      if(state!=='win' && hearts){
+      if(state==='ready'||state==='result'||state==='dawn')return;
+      if(state==='intro'){
+        if(stillMode()||elapsed-introStart>=config.intro)play();
+        return;
+      }
+      if(state!=='win' && hearts && (level<4||state==='ask')){
         remaining=Math.max(0,remaining-delta);
         if(!remaining && state!=='miss'){finish(false);return}
       }
@@ -258,13 +402,15 @@ const SilentLibrary = (() => {
       if(state==='ask')timer();
       if(el('clock').textContent!==clock(remaining))el('clock').textContent=clock(remaining);
       if(still && staticScene && !force)return;
-      draw(elapsed,total?hp/total:1,state==='ask'?(elapsed-startTime)/limit:0,event,still,lite);
+      draw(elapsed,total?hp/total:1,state==='ask'?(elapsed-startTime)/limit:0,event,still,lite,
+        {...match.battle,entry:state==='intro'?(elapsed-introStart)/config.intro:1});
       staticScene=still;
     }
     function loop(){
-      if(paused||state==='result'||state==='closed')return;
+      if(paused||state==='result'||state==='dawn'||state==='closed')return;
+      const wasIntro=state==='intro';
       tick(performance.now());
-      if(state==='result')return;
+      if(state==='result'||state==='dawn'||(wasIntro&&state==='ask'))return;
       paint(false);frame=requestAnimationFrame(loop);
     }
     function animate(){
@@ -273,16 +419,16 @@ const SilentLibrary = (() => {
       frame=requestAnimationFrame(loop);
     }
     function pause(){
-      if(paused||state==='result'||state==='ready')return;
+      if(paused||state==='result'||state==='ready'||state==='dawn')return;
       tick(performance.now());
-      if(state==='result')return;
+      if(state==='result'||state==='dawn')return;
       paused=true;cancelAnimationFrame(frame);cover.hidden=false;
       panel.inert=$('header').inert=true;action('resume').focus();
     }
     function resume(){
       if(!paused||document.hidden)return;
       paused=false;cover.hidden=true;panel.inert=$('header').inert=false;
-      $('input').focus();animate();
+      (action('skip')||$('input')).focus();animate();
     }
     function answer(kind){
       if(paused||state!=='ask')return;
@@ -296,6 +442,8 @@ const SilentLibrary = (() => {
         case 'exit': hooks.exit();break;
         case 'level': if(+btn.dataset.index<=cleared)ready(+btn.dataset.index);break;
         case 'start': case 'retry': begin();break;
+        case 'skip': if(state==='intro')play();break;
+        case 'summary': summary(true);break;
         case 'advance': ready(level+1);break;
         case 'levels': ready(level);break;
         case 'hint': case 'submit': answer(btn.dataset.do);break;
