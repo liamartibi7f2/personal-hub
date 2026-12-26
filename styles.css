@@ -26760,3 +26760,46 @@ html[data-theme="solar-zen"] :is(.qh-app, .qh-dialog) { --qh-warn: #8a5600; }
 .sq-section-review p { margin:0; }
 @media (max-width:780px) { .sq-room .sq-nav-review button { min-height:44px; } }
 @media (max-width:540px) { .sq-section-review { grid-template-columns:auto minmax(0,1fr); } .sq-section-review button { grid-column:2; justify-self:start; min-height:44px; } }
+
+/* ============================================================
+   STUDY SCREEN, DESKTOP: bigger card, larger and clearer text
+   ============================================================ */
+@media (min-width: 900px) {
+  :root:root body .flashcard-app.fc-studio-study :is(.fc-study-hud, .card-stage, .srs-assessment-panel) {
+    width: 100%; max-width: 920px; margin-inline: auto;
+  }
+  :root:root body .flashcard-app.fc-studio-study .card-stage {
+    aspect-ratio: auto;
+    height: clamp(440px, calc(100vh - 310px), 700px);
+    height: clamp(440px, calc(100dvh - 310px), 700px);
+  }
+  :root:root body .flashcard-app.fc-studio-study .card-back-scroll { padding: 36px 48px; }
+
+  /* Front */
+  :root:root body .flashcard-app.fc-studio-study .card-front .card-term { font-size: clamp(3rem, 5vw, 4.25rem); line-height: 1.15; }
+  :root:root body .flashcard-app.fc-studio-study .card-front .card-term.card-term--cjk { font-size: clamp(4rem, 8vw, 6rem); }
+  :root:root body .flashcard-app.fc-studio-study .card-front .card-phonetic-front { font-size: 1.5rem; }
+  :root:root body .flashcard-app.fc-studio-study .card-front .card-pos { font-size: 1rem; }
+  :root:root body .flashcard-app.fc-studio-study .card-hint { font-size: .9rem; }
+  :root:root body .flashcard-app.fc-studio-study :is(.cloze-sentence, .cyber-cloze-input) { font-size: 1.45rem; line-height: 1.6; }
+
+  /* Back */
+  :root:root body .flashcard-app.fc-studio-study .card-back-word { font-size: 2.4rem; line-height: 1.2; }
+  :root:root body .flashcard-app.fc-studio-study .card-pos-back { font-size: .95rem; }
+  :root:root body .flashcard-app.fc-studio-study .card-section-label { font-size: .85rem; }
+  :root:root body .flashcard-app.fc-studio-study .card-phonetic { font-size: 1.45rem; }
+  :root:root body .flashcard-app.fc-studio-study .card-vietnamese { font-size: 1.5rem; line-height: 1.5; }
+  :root:root body .flashcard-app.fc-studio-study :is(.card-definition, .card-example-item, .card-section li, .card-section p) {
+    font-size: 1.2rem; line-height: 1.7; color: var(--text-primary);
+  }
+  :root:root body .flashcard-app.fc-studio-study .card-more-summary { font-size: .95rem; min-height: 40px; }
+
+  /* Rating buttons */
+  :root:root body .flashcard-app.fc-studio-study .srs-assessment-label { font-size: .95rem; color: var(--text-secondary); }
+  :root:root body .flashcard-app.fc-studio-study .srs-assessment-btn { min-height: 76px; }
+  :root:root body .flashcard-app.fc-studio-study .srs-time-badge { font-size: 1rem; color: var(--text-primary); }
+  :root:root body .flashcard-app.fc-studio-study .srs-btn-label { font-size: 1.05rem; color: var(--text-primary); }
+
+  /* Top bar */
+  :root:root body .flashcard-app.fc-studio-study :is(.fc-hud-btn, .fc-hud-back, .fc-deck-chip, .srs-session-counter) { font-size: .9rem; }
+}
