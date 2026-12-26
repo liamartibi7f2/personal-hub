@@ -6,7 +6,7 @@ const SilentLibraryBosses = (() => {
     gold='#bd7339',sun='#ffda7b',ice='#71edff',ivory='#fff8db',red='#ec4738';
   function draw(p,c,level,s){
     const {box,dot,line,poly,oval,star,glow,gem,ring}=p;
-    const {t,cast,strike,phase,entry,fall,armor,open,charge,lite}=s;
+    const {t,cast,strike,phase,entry,fall,armor,charge,lite,kick=0}=s;
     const shift=(x,y,fn,side=1)=>{
       c.save();c.translate(round(x),round(y));c.scale(side,1);fn();c.restore();
     };
@@ -39,7 +39,7 @@ const SilentLibraryBosses = (() => {
         plate(5,-11,21,10);box(-10,-8,35,5,slate);
         for(let i=0;i<3;i++)line(3+i*6,-14,8+i*6,-6,ink,2);
       },a);
-      shift(0,-74+breathe+(broken?10:0)+fall*21,()=>{
+      shift(kick*4,-74+breathe+(broken?10:0)+fall*21,()=>{
         plate(0,10,33,33,slate);plate(0,-9,39,23);
         for(let j=0;j<3;j++)plate(2,16+j*7,25-j*2,6);
         coil(-32,-23,28,-22,28,gold);
@@ -59,14 +59,14 @@ const SilentLibraryBosses = (() => {
         shift(41,-38,()=>{
           plate(0,1,20,19);
           coil(-8,-18,4,4,8,edge);
-          shift(sin(t*2)*3,-8,()=>{
+          shift(sin(t*2)*3+kick*7+fall*10,-8+fall*14,()=>{
             oval(0,0,11,10,ink);oval(0,0,9,8,gold);
             poly('#78402e',-9,0,9,0,14,19,-14,19);box(-8,0,5,17,gold);
             box(-6,0,2,16,sun);box(-15,15,30,4,gold);box(-14,15,27,1,sun);
             oval(0,20,12,3,ink);oval(0,21,3,4,gold);
           });
         });
-        shift(-6,-38+sin(t*2.4),()=>{
+        shift(-6+kick*5,-38+sin(t*2.4)+fall*18,()=>{
           horn(-14,-5,-24,-30,5);horn(13,-5,23,-32,5);
           plate(0,-3,20,20);
           poly(ink,-19,-6,0,-3,17,-8,11,11,-4,20,-15,9);
@@ -77,13 +77,13 @@ const SilentLibraryBosses = (() => {
         });
         // War hammer and independently articulated shield.
         line(44,-13,64,22,ink,16);line(47,-12,67,23,steel,10);
-        shift(66-strike*61,19-32*cast+strike*33,()=>{
+        shift(66-strike*61-21*fall,19-32*cast+strike*33+fall*38,()=>{
           line(0,32,6,-28,ink,7);line(2,33,8,-28,gold,3);
           plate(0,6,13,12);plate(10,-22,24,14,slate);
           for(const x of [-7,22])box(x,-34,6,26,gold);
           gem(9,-23,6,ice);
         });
-        shift(-43+broken*9,10+broken*21,()=>{
+        shift(-43+broken*9+kick*8,10+broken*21+fall*18,()=>{
           plate(0,0,21,31,slate,edge);
           poly(ink,-19,-15,0,-27,19,-15,17,17,0,39,-17,17);
           for(let i=0;i<3;i++){
@@ -96,7 +96,7 @@ const SilentLibraryBosses = (() => {
       });
     }
     function whale(){
-      const blue='#21467d',sea='#1484a5',vein='#68f7fd',pulse=round(sin(t*2.8)*9);
+      const blue='#21467d',sea='#1484a5',vein='#68f7fd',pulse=round(sin(t*2.8)*9+kick*17+fall*29);
       // Tail hinges propagate a wave back from the spine.
       shift(61,-78+pulse,()=>{
         poly(ink,-19,-3,5,-16,14,-48,19,-23,14,-8,40,-24,31,-3,11,10,-14,14);
@@ -104,7 +104,7 @@ const SilentLibraryBosses = (() => {
         line(2,0,14,-34,sea,2);line(7,1,31,-14,vein);
       });
       for(let i=6;i>=0;i--){
-        const y=-70+sin(t*2.8-i*.5)*i;
+        const y=-70+sin(t*2.8-i*.5)*i+kick*sin(i)*9;
         oval(8+i*9,y,22-i,25-i*3,ink);
         oval(8+i*9,y,20-i,23-i*3,blue);
         line(15+i*9,y-17+i*2,9+i*9,y+11-i,sea,2);
@@ -131,7 +131,7 @@ const SilentLibraryBosses = (() => {
         poly(ink,x-19,y+11,x,y-8,x+21,y,x+2,y+26,x-20,y+22);
         poly(blue,x-16,y+9,x,y-5,x+17,y,x+1,y+24,x-14,y+15);
         line(x-15,y+9,x,y-5,edge,2);line(x,y-3,x+14,y,sea,2);
-        if(j<charge)star(x+13,y-16,3,vein);
+        if(!fall&&j<charge)star(x+13,y-16,3,vein);
       }
       const jaw=round(cast*9+strike*12);
       poly(ink,-88,-71,-61,-65,-32,-71,-56,-54+jaw,-84,-55+jaw);
@@ -149,7 +149,7 @@ const SilentLibraryBosses = (() => {
         dot(-78-i,-60+sin(i*.12+t*3+j)*i*.26+j*4,vein);
       }
       shift(-17,-68,()=>{
-        const f=round(sin(t*2.7)*9);
+        const f=round(sin(t*2.7)*9-kick*16+fall*27);
         poly(ink,0,-2,24,-5,77,39+f,32,35+f,12,28);
         poly(blue,4,0,22,-2,72,36+f,35,31+f,15,26);
         for(let j=0;j<4;j++)line(8+j*4,4,24+j*14,28+f+j*2,j%2?vein:sea,2);
@@ -203,11 +203,12 @@ const SilentLibraryBosses = (() => {
         }
         line(-37,-81,-18,-65,gold,3);line(-18,-65,-7,-83,gold,3);
         shard(-19,-64,10,aqua);
-        shift(-35-strike*10,-103-cast*6,()=>{
+        shift(-35-strike*10+kick*6,-103-cast*6-kick*10+fall*56,()=>{
           for(const side of [-1,1])shift(0,0,()=>{
             const points=[[6,-6],[13,-20],[32,-25],[47,-37],[58,-45]];
             for(let j=1;j<points.length;j++){
               const [x,y]=points[j],[u,v]=points[j-1];
+              if(fall>.45-j*.09)continue;
               line(u-1,v,x-1,y,dark,5);line(u,v,x,y,gold,3);line(u,v,x,y,sun);
               if(j<4){
                 const h=j===1?19:14;
@@ -216,7 +217,7 @@ const SilentLibraryBosses = (() => {
                 shard(x-3,y-h-4,6,j%2?aqua:pink);
               }
             }
-            shard(58,-45,5,pearl);
+            if(!fall)shard(58,-45+kick*3,5,pearl);
             poly(dark,7,1,31,-13,21,2,9,6);poly(pink,9,1,26,-9,17,2);
           },side);
           poly(dark,-15,-9,0,-15,15,-8,11,9,-5,24,-16,19,-12,7);
@@ -235,7 +236,7 @@ const SilentLibraryBosses = (() => {
     function dragon(){
       const lava=phase===3?sun:'#ff702c',night='#28162f',scale='#472442',rim='#965055';
       const f=round(sin(t*2.2)*6),spread=phase===1?.77:1;
-      const wing=Math.max(.04,Math.min(1,(entry-.65)*4))*spread;
+      const wing=Math.max(.04,Math.min(1,(entry-.65)*4))*spread*(1-.88*fall)+kick*.1;
       // Wings fold at the elbow. The far wing stretches across the skyline.
       for(const side of [-1,1])shift(13,-81,()=>{
         const w=round((side===-1?169:92)*wing),h=round((74+f)*wing);
@@ -261,7 +262,7 @@ const SilentLibraryBosses = (() => {
         plate(14,-62+j*10,41-j*4,11,scale,rim,lava);
       }
       for(let i=0;i<9;i++){
-        const a=i/8,x=round(11-a*51+17*sin(a*PI)),y=round(-84-a*39+sin(t*2+a*4)*4);
+        const a=i/8,x=round(11-a*51+17*sin(a*PI)+kick*11*a),y=round(-84-a*39+sin(t*2+a*4)*4);
         horn(x+12,y-8,x+34,y-24,9,scale,gold);
         oval(x,y,22,21,ink);oval(x,y,19,19,scale);
         poly(night,x-19,y,x,y+2,x+21,y-8,x+12,y+10,x-10,y+13);
@@ -288,7 +289,7 @@ const SilentLibraryBosses = (() => {
       if(phase===3)for(let j=0;j<10;j++){
         const a=j*.628+t;line(14+cos(a)*21,-65+sin(a)*21,14+cos(a)*34,-65+sin(a)*34,sun);
       }
-      shift(-43-strike*21,-117+f*.5-cast*5,()=>{
+      shift(-43-strike*21+kick*12,-117+f*.5-cast*5-kick*5+52*fall,()=>{
         ring(0,0,40,40,'#ff995d');ring(0,0,43,43,gold);
         for(let i=0;i<12;i++)gem(42*cos(t*.3+i*PI/6),42*sin(t*.3+i*PI/6),2,sun);
         for(let i=0;i<6;i++){

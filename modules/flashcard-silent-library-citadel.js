@@ -213,27 +213,19 @@ const SilentCitadel = (() => {
       }
     }
     return function draw(time,ratio,charge,event,still,lite,b){
-      const dt=event?(time-event.at)/1000:10;
-      const hit=event?.ok,kill=ratio===0,final=kill&&level===7;
-      const impact=dt-(final?1.46:.32),pop=impact>=0&&impact<.16;
-      const t=still?0:time/1000-(hit?clamp(impact/.055)*.055:0);
-      const fall=kill?(still?1:ramp(impact,.1,final?2.65:1.54)):0;
-      const progress=event&&!still?event.previousRatio+(ratio-event.previousRatio)*ramp(impact,0,.62):ratio;
-      const entry=still?1:b.entry;
+      const s=fx.sample(level,time,ratio,charge,event,still,lite,b);
+      const {impact,t,entry,fall,kill,cast,strike,shake,recoil}=s;
       const phase=b.phase;
+      const progress=event&&!still?event.previousRatio+(ratio-event.previousRatio)*ramp(impact,0,.62):ratio;
       const day=level-4+1-progress;
       const eclipse=level===7?ramp(entry,.12,.38)*(1-fall)*(phase===1?.89:phase===2?1:.95):0;
-      const recoil=still?0:max(0,1-abs(impact-.07)*5);
-      const cast=still?0:max(0,(charge-.5)*2);
-      const strike=still||hit?0:clamp(1-abs(dt-.27)*5);
-      const shake=pop&&!lite&&!still?round(1.6*sin(impact*77)):0;
       c.save();box(0,0,400,225,'#191628');c.translate(shake,0);
       backdrop(t,day,eclipse,still,lite);
       const drift=round(16*cos(day*PI/4));
       oval(79+drift,188,24,3,'#0c0c2099');
       if(!kill)oval(289+drift,188,61,6,'#0c0c2099');
       const rise=clamp((entry-(level===7?.37:.12))/(level===7?.44:.71));
-      const depth=round((1-rise)**2*182);
+      const depth=level===6?0:round((1-rise)**2*182);
       if(entry<.6){
         if(level===5||level===7)oval(450-entry*860,99,92,15,'#17132e99');
         if((level===4||level===7)&&entry>.22)for(const x of [212,356]){
@@ -241,40 +233,20 @@ const SilentCitadel = (() => {
           for(let j=0;j<3;j++)poly(rock,x+j*6,y+13,x+j*6-4,y,x+j*6+6,y-3,x+j*6+6,y+5);
         }
       }
-      const x=round(289+(hit?recoil*8:-strike*12));
-      const y=round(187+depth+(level===5?sin(t*2)*5-32*sin(rise*PI):0)+fall*(level===5?124:24));
+      const x=round(289+recoil-strike*12);
+      const y=round(187+depth+(level===5?sin(t*2)*5-32*sin(rise*PI):0)+fall*(level===5?154:level===6?0:20));
       boss.clearRect(0,0,400,225);
       if(fall<1){
         on(boss,()=>{
           boss.translate(x,y);
-          SilentLibraryBosses.draw(p,boss,level,{...b,t,cast,strike,fall,entry,ratio,phase,lite});
+          SilentLibraryBosses.draw(p,boss,level,{...b,t,cast,strike,fall,entry,ratio,phase,lite,kick:s.hit?s.kick:0});
         });
-        if(pop&&hit&&!still){
-          boss.globalCompositeOperation='source-atop';boss.fillStyle='#fff5c674';
-          boss.fillRect(0,0,400,225);boss.globalCompositeOperation='source-over';
-        }
-        c.save();c.beginPath();c.rect(0,0,400,entry<.86||level===5?190:225);c.clip();
-        c.globalAlpha=1-fall;
-        if(fall>0&&level!==5){
-          for(let i=0;i<193;i+=5){
-            const spread=(level===6?-1:1)*fall*fall;
-            c.drawImage(boss.canvas,0,i,400,5,round(35*spread*sin(i)),round(i+spread*(190-i)),400,5);
-          }
-        }else c.drawImage(boss.canvas,0,0);
-        c.restore();
-      }
-      if(level===4 && kill) {
-        oval(294,183,14,5,'#a56837');box(285,173,18,10,'#b68646');line(285,174,303,174,'#ffd289');
+        SilentCinematics.show(p,c,s,boss,0,0);
       }
       if(level===7&&phase===3&&!kill)for(let i=0;i<6;i++){
         for(let j=0;j<8;j++)line(172+i*39+j*3,183+j*5,172+i*39+j*3+sin(j)*8,188+j*5,'#ff893e');
       }
-      fx.aura(p,76,187,t,b.combo,still,lite);
-      on(c,()=>{
-        c.translate(53-round(strike*4),142);
-        p.player(t,hit&&dt<.46&&!still?sin(dt*6):final&&dt<1.4?1:0);
-      });
-      if(entry<1 && !lite)for(let j=0;j<24;j++){
+      if(entry<1 && !lite && level!==6)for(let j=0;j<24;j++){
         const f=ramp(entry,.42,.91),u=290+(j%2?1:-1)*(38+j*3)*f;
         box(u,188-70*sin(PI*f)*abs(sin(j)),3,3,j%2?edge:rock);
       }
@@ -283,7 +255,7 @@ const SilentCitadel = (() => {
         if(level===6&&i%5===0)star(u,v,1,'#fff9e8');
         else box(u,v,i%2+1,1,level===7?'#ffb761':edge);
       }
-      fx.combat(p,c,{level,t,dt,impact,hit,kill,final,fall,cast,event,b,still,lite});
+      fx.combat(p,c,s);
       c.restore();
     };
   }

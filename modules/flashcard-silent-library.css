@@ -65,6 +65,37 @@ html[data-theme="ember-noir"] .fc-sl {
 .fc-sl-hud>div:last-child { justify-self:end; width:min(100%,255px); }
 .fc-sl-hud small { color:#fff3d1; font-size:12px; }
 .fc-sl [data-el=hearts] { display:block; font:22px/1 'Segoe UI Symbol',sans-serif; color:#ff6981; letter-spacing:3px; }
+.fc-sl [data-el=hearts] span { position:relative; display:inline-block; font-size:inherit; }
+.fc-sl [data-el=hearts] span:is(.full,.white,.crack,.split) { color:transparent; }
+.fc-sl [data-el=hearts] span[class]:not([class=""])::before,
+.fc-sl [data-el=hearts] span[class]:not([class=""])::after {
+  position:absolute; inset:0; content:"♥"; color:#ff6981; text-shadow:none;
+  clip-path:polygon(0 0,54% 0,36% 43%,51% 46%,35% 100%,0 100%);
+}
+.fc-sl [data-el=hearts] span[class]:not([class=""])::after {
+  clip-path:polygon(54% 0,100% 0,100% 100%,35% 100%,51% 46%,36% 43%);
+}
+.fc-sl [data-el=hearts] span.white::before,.fc-sl [data-el=hearts] span.white::after { color:white; }
+.fc-sl [data-el=hearts] span.crack::after { transform:translateX(2px); }
+.fc-sl [data-el=hearts] span.split::before,.fc-sl [data-el=hearts] span.split::after {
+  opacity:calc(1 - var(--fall)); transform:translate(calc(-10px * var(--fall)),calc(22px * var(--fall))) rotate(-23deg);
+}
+.fc-sl [data-el=hearts] span.split::after { transform:translate(calc(12px * var(--fall)),calc(26px * var(--fall))) rotate(24deg); }
+.fc-sl-danger .fc-sl-frame::after {
+  content:""; position:absolute; inset:0; pointer-events:none; border:2px solid #ff5b6b;
+  box-shadow:inset 0 0 24px #bd264d99;
+}
+.fc-sl-title {
+  position:absolute; inset:auto 0 6%; display:grid; justify-items:center; padding:9px;
+  color:#fff3da; background:linear-gradient(90deg,transparent,#120d21ec 24%,#120d21ec 76%,transparent);
+  text-shadow:0 2px 3px #080715; pointer-events:none;
+}
+.fc-sl-title b { font:600 clamp(18px,4cqi,32px)/1.25 Georgia,serif; }
+.fc-sl-title span,.fc-sl-title small { color:#ffdb86; font-size:11px; text-transform:uppercase; letter-spacing:.16em; }
+.fc-sl[data-state=intro] .fc-sl-hud { visibility:hidden; }
+.fc-sl[data-state=win] .fc-sl-hud { opacity:.6; }
+.fc-sl[data-state=hit] .fc-sl-msg { font-weight:600; }
+body:is(.perf-lite,.theme-optimized) .fc-sl-title { background-color:#120d21e6; }
 .fc-sl-hud strong { font:700 21px/1.5 var(--font-body); color:#ffdfa2; }
 .fc-sl-hud span { font-size:12px; }
 .fc-sl-track { height:6px; background:var(--sl-soft); overflow:hidden; margin-top:6px; border-radius:2px; }

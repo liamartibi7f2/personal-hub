@@ -12,109 +12,82 @@ const SilentLibraryEffects=(()=>{
       a=m;b=n;
     }
   }
-  function aura(p,x,y,t,n,still,lite){
-    if(n<2)return;
-    const col=n>=10?gold:ice;
-    if(!lite)p.glow(x+19,y-36,13,col,.55);
-    if(n>=3){p.ring(x,y,25,4,col);p.ring(x,y,28,6,col)}
-    if(n>=5)for(let j=0;j<8;j++){
-      const k=(t*22+j*7)%32;
-      p.box(x-13+sin(j+k*.2)*6,y-7-k,1,2,col);
-    }
-    if(n>=7)for(let i=0;i<5;i++){
-      const a=i*1.257+t*1.7;
-      p.text('✦◇✧△✧'[i],x+cos(a)*30,y-17+sin(a)*12,col,7);
-    }
-    if(n>=10&&!lite)p.glow(x,y-22,43,gold,.35);
+  // A single time sample drives both chapters. Hit-stop is visual only.
+  function sample(level,time,ratio,charge,event,still,lite,b){
+    const dt=event?(time-event.at)/1000:100;
+    const hit=!!event?.ok,kill=ratio===0;
+    const impact=dt-(event?.contact||0);
+    const tier=event?.reflect?3:event?.base===50?0:event?.fast?2:1;
+    const stop=still?0:[0,.03,.055,.08][tier];
+    const t=still?0:time/1000-max(0,min(stop,impact));
+    const age=impact-max(0,min(stop,impact));
+    const kick=still||age<0?0:max(0,1-age/.31)**2;
+    const recoil=hit?kick*[2,4,7,10][tier]*(level===4?.55:1):0;
+    const shake=lite||still?0:round(kick*[0,.5,1,2][tier]*cos(impact*84));
+    const entry=still?1:(b.entry??1);
+    const death=kill?(still?1:min(1,dt*1000/SilentCinematics.defeatMs[level])):0;
+    const fall=kill?max(0,min(1,(death-.2)/.62)):0;
+    const cast=still?0:max((b.warn||b.counter) ? .65 : 0,(charge-.58)/.42,!hit&&dt<.35?sin(9*dt):0);
+    const strike=still||hit?0:max(0,1-abs(dt-.36)*5);
+    const [x,y]=[[224,91],[238,103],[240,94],[240,99],[253,107],[225,110],[254,85],[303,122]][level];
+    const accent=['#cd8aff',gold,'#ff618c',ice,ice,ice,rose,fire][level];
+    return {level,ratio,charge,event,b,still,lite,t,dt,hit,kill,impact,tier,kick,recoil,shake,entry,death,fall,cast,strike,
+      x,y,hx:level<4?66:76,ground:level<4?149:187,accent,bolt};
   }
-  function combat(p,c,{level,t,dt,impact,hit,kill,final,fall,cast,event,b,still,lite}){
-    const {box,line,star,glow,oval,ring,poly,gem,text}=p;
-    const col=[ice,ice,rose,fire][level-4];
-    const x=[253,225,254,303][level-4],y=[107,110,85,122][level-4];
-    if(b.link&&!kill){
-      for(let i=0;i<2;i++)gem(168+i*27,139,6,i===0&&b.link.first?.base?ice:rose);
-      if(b.link.part===2)line(174,139,190,139,white);
-    }
-    if((cast||b.counter)&&!kill&&!still){
-      const r=round(5+cast*12);
-      ring(x-22,y+8,r,r,col);star(x-22,y+8,r-3,white);
-      if(!lite)glow(x-22,y+8,28,col);
-    }
-    if(!event||still)return;
-    if(final){
-      // The last correct words spiral towards the quill, then form the solar blade.
-      if(dt<1.55){
-        const r=max(0,1-dt/1.47);
-        b.words.slice(-9).forEach((word,i)=>{
-          const a=t*2+i*2*PI/min(9,b.words.length);
-          text(word.slice(0,13),105+cos(a)*79*r,137+sin(a)*48*r,gold,9);
-        });
-        ring(97,150,round(52*r),round(52*r),gold);glow(97,150,46,gold,.7);
-      }
-      if(dt>1.02&&dt<1.94){
-        const u=min(307,97+max(0,dt-1.02)*480);
-        poly(gold,89,145,u-12,110,u,121,u-12,134,89,157);
-        line(97,150,u,121,white,5);line(119,129,124,167,gold,5);star(u,121,14,white);
-      }
-      if(impact>0&&impact<1.3){
-        glow(x,y,94,gold,.65);
-        for(let i=0;i<12;i++){
-          const a=i*PI/6;
-          bolt(p,x,y,x+cos(a)*75,y+sin(a)*75,t,gold);
-        }
+  // 3x5 hand-pixelled digits. Paint the entire outline before adding the foreground.
+  const digits=['75557','26227','71747','71717','55711','74717','74757','71111','75757','75717'];
+  function number(p,value,x,y,color,size){
+    const str=String(value);
+    for(const border of [1,0])for(let i=0;i<str.length;i++){
+      const rows=digits[+str[i]];
+      for(let j=0;j<5;j++)for(let k=0;k<3;k++)if(+rows[j] & (4>>k)){
+        p.box(x+(4*i+k-2*str.length)*size-border,y+j*size-border,size+2*border,size+2*border,border?'#170f2c':color);
       }
     }
-    if(kill&&fall>0&&fall<1){
-      const n=lite?12:65;
-      for(let i=0;i<n;i++){
-        const u=288+sin(i*3.77)*fall*132,v=131+(level===4?58:-90)*fall+cos(i*4)*68*(1-fall);
-        if(level===4)box(u,v,4,4,i%2?'#535b80':'#a9bad3');
-        else if(level===5)line(u,184,u-6,v+65,ice);
-        else star(u,v,i%3,final?gold:i%2?ice:rose);
-      }
-    }
-    if(dt>1.55&&!final)return;
-    if(hit&&dt<.52&&!final){
-      const tone=event.fast?gold:event.base===50?white:ice;
-      if(event.fast)ring(113,142,7,17,gold);
-      event.letters.forEach((s,i)=>{
-        const f=(dt-.16*i/event.letters.length)/.32;
-        if(f<0||f>1)return;
-        const u=96+f*(x-96),v=151+f*(y-151)+(event.base===50?0:sin(f*PI)*(i%2?16:-35));
-        line(u-9,v+1,u,v,tone);text(s,u,v,tone,11);
-      });
-    }
-    if(!hit&&dt<.52){
-      const f=min(1,dt/.32),u=x+(76-x)*f;
-      if(level===4){
-        for(let i=0;i<4;i++)poly(i%2?ice:'#b1c4df',u+i*12,190,u+4+i*12,158+i*6,u+12+i*12,190);
-        line(u,188,x,188,ice,2);
-      }else if(level===5)bolt(p,120,0,76,165,t,ice);
-      else if(level===6){
-        for(let i=-2;i<=2;i++)gem(u,100+61*f+i*20*(1-f),4,rose);
-      }else{
-        poly('#ef392e',211,78,u,142,u,180);poly('#ff943f',211,78,u,152,u,175);
-        line(211,78,u,161,gold,3);glow(u,163,38,fire);
-      }
-    }
-    if(impact<0||impact>1.08)return;
-    const a=hit?x:76,d=hit?y:166;
-    if(impact<.45&&hit){
-      if(event.counter){
-        bolt(p,86,18,95,144,t,gold);bolt(p,95,144,x,y,t,level===5?ice:fire);
-      }
-      if(event.paired)for(let i=-2;i<=2;i++)line(171,139,x,y+13*i,i%2?ice:rose,2);
-      if(event.break||event.fast){
-        const r=round(8+impact*73);
-        ring(a,d,r,r,gold);line(a-r,d+r,a+r,d-r,white,2);
-      }
-    }
-    if(impact<.15)star(a,d,round(15-impact*85),white);
-    for(let i=0;i<(lite?5:event.break?38:17);i++){
-      const dist=impact*(47+(i*37)%94),u=a+dist*cos(i*5),v=d+dist*sin(i*5)+89*impact**2-51*impact;
-      if(v<191)box(u,v,level===4?4:2,2,i%2?col:gold);
-    }
-    text(hit?(event.damage?'−'+event.damage:'✦'):'−1',a,max(44,d-29-impact*25),hit?gold:'#ff8294',15);
   }
-  return {bolt,aura,combat};
+  function combat(p,c,s){
+    const {b,t,dt,impact,event:e,still,lite,hit,kill,tier,hx,ground:g,level}=s;
+    if(s.entry<1)SilentCinematics.intro(p,c,s);
+    if(kill)SilentCinematics.defeat(p,c,s);
+    SilentHero.draw(p,c,s);
+    if(still)return;
+    if((b.warn||b.counter||s.cast>.2)&&!kill&&b.asking&&dt>.62){
+      const u=s.x-23,v=s.y+10;
+      p.ring(u,v,9,9,s.accent);p.star(u,v,round(3+sin(t*6)*2),s.accent);
+      if(!lite)p.glow(u,v,19,s.accent,.5);
+    }
+    if(!e)return;
+    SilentSkills.cast(p,s);
+    if(impact<0||impact>.9)return;
+    const a=hit?s.x:hx,d=hit?s.y:g-22;
+    const col=hit?(e.reflect?ice:e.base===50?white:e.fast?gold:ice):'#ff7482';
+    if(impact<.2){
+      p.star(a,d,round(14-impact*58),white);
+      if(tier>0){
+        const r=round(6+impact*(72+tier*33));
+        p.ring(a,d,r,r,col);
+        if(tier>=2)for(const side of [-1,1])p.line(a-r,d-r*side,a+r,d+r*side,white,2);
+      }
+    }
+    const n=lite?5:[4,10,18,28][tier];
+    for(let j=0;j<n;j++){
+      const u=a+cos(j*7)*impact*(62+j*4),v=d+sin(j*5)*impact*84-63*impact+137*impact**2;
+      if(v>g+1)continue;
+      if(level===1 && j<3)SilentSkills.gear(p,u,v,4,t+j,gold);
+      else if(level===6&&j%3===0)p.gem(u,v,2,rose);
+      else if(level===2)p.line(u,v,u+4,v+5,'#ff5084');
+      else if(level===3&&j%3===0)p.text('✦',u,v,ice,9);
+      else if(level===0)p.oval(u,v,2,1,j%2?'#702cc2':white);
+      else p.box(u,v,level===4?4:2,level===4?3:2,j%2?col:s.accent);
+    }
+    if(!hit&&e.lostCombo>=3){
+      for(let j=0;j<9;j++)p.text('✧',hx+sin(j*5)*28,g-19+impact*35,ice,7);
+      p.line(hx-23,g,hx-3,g-3,ice);p.line(hx+3,g+1,hx+24,g,ice);
+    }
+    const y=hit?max(41,d-34-impact*24):d-32+impact*22;
+    if(hit&&(e.reflect||e.fast))p.text(e.break?'VỠ GIÁP':e.reflect?'COUNTER':'PERFECT',a,y-5,col,8);
+    if(!hit)p.line(a-9,y+6,a-5,y+6,col,2);
+    if(!hit||e.damage)number(p,hit?e.damage:1,a,y,col,hit&&tier>=2&&impact<.15?3:2);
+  }
+  return {sample,combat,bolt};
 })();
