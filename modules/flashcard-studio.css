@@ -58,7 +58,8 @@ body.theme-optimized .fc-studio {
   isolation: isolate;
   width: min(100%, 560px); max-width: none;
   max-height: min(92vh, 760px); max-height: min(92dvh, 760px);
-  padding: clamp(15px, 3.3vw, 24px);
+  --fs-modal-padding: clamp(15px, 3.3vw, 24px);
+  padding: var(--fs-modal-padding);
   background: var(--fs-panel);
   border: 1px solid var(--fs-line);
   border-radius: calc(var(--fs-radius) + 4px);
@@ -216,7 +217,7 @@ body:is(.perf-lite, .theme-optimized) .fc-studio .fc-studio__seal { outline: non
 }
 @media (max-width: 330px) {
   .fc-studio-layer.add-card-overlay { padding: 8px; }
-  .fc-studio.glass { padding: 12px; }
+  .fc-studio.glass { --fs-modal-padding: 12px; }
   .fc-studio .btn-generate { min-width: 74px; padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -274,7 +275,7 @@ body:is(.perf-lite, .theme-optimized) .fc-studio .fc-studio__seal { outline: non
 
 /* Lo-Fi Twilight: sunset header, image modes as three tiles */
 [data-theme="lofi-twilight"] body:not(.theme-optimized) .fc-studio--generate .fc-studio__header {
-  margin: calc(-1 * clamp(15px, 3.3vw, 24px)) calc(-1 * clamp(15px, 3.3vw, 24px)) 16px;
+  margin: calc(-1 * var(--fs-modal-padding)) calc(-1 * var(--fs-modal-padding)) 16px;
   padding: 22px; border: 0; border-radius: 0;
   background-image: radial-gradient(circle at 88% 100%, #ffd9a0 0 28px, #ffb48055 29px 43px, transparent 44px),
     linear-gradient(160deg, #35285e, #663966 65%, #8d4b64);
