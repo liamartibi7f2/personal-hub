@@ -49,7 +49,7 @@ const SilentLibraryEffects=(()=>{
     const {b,t,dt,impact,event:e,still,lite,hit,kill,tier,hx,ground:g,level}=s;
     if(s.entry<1)SilentCinematics.intro(p,c,s);
     if(kill)SilentCinematics.defeat(p,c,s);
-    SilentHero.draw(p,c,s);
+    SilentAscension.draw(p,c,s,SilentHero.draw);
     if(still)return;
     if((b.warn||b.counter||s.cast>.2)&&!kill&&b.asking&&dt>.62){
       const u=s.x-23,v=s.y+10;
@@ -58,6 +58,7 @@ const SilentLibraryEffects=(()=>{
     }
     if(!e)return;
     SilentSkills.cast(p,s);
+    SilentDivine.draw(p,c,s);
     if(impact<0||impact>.9)return;
     const a=hit?s.x:hx,d=hit?s.y:g-22;
     const col=hit?(e.reflect?ice:e.base===50?white:e.fast?gold:ice):'#ff7482';

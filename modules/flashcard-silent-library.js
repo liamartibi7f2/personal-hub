@@ -145,7 +145,10 @@ const SilentLibrary = (() => {
     root.setAttribute('aria-live','off');
     root.innerHTML=`
       <header><button data-do="exit">← Bộ thẻ</button><div><h2>Thư Viện Câm Lặng</h2><small data-el="deck"></small></div>
-      <button data-do="pause" disabled>Tạm dừng</button></header>
+      <span class="fc-sl-actions"><button data-do="sound" aria-label="Âm thanh" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="cross" d="m16 9 6 6m0-6-6 6"/></svg>
+      </button><button data-do="pause" disabled>Tạm dừng</button></span></header>
+      <dialog class="fc-sl-mixer" data-el="mixer" aria-label="Âm thanh"></dialog>
       <div class="fc-sl-frame">
         <canvas width="320" height="180" aria-label="Sân đấu trong thư viện"></canvas>
         <div class="fc-sl-title" data-el="title" hidden></div>
@@ -167,6 +170,20 @@ const SilentLibrary = (() => {
     const action=k=>$('[data-do="'+k+'"]');
     const stage=$('canvas'),panel=el('panel'),cover=$('.fc-sl-cover');
     el('deck').textContent=deck.title;
+    const mixer=el('mixer'),audio=SilentAudio.mount(root,controls.signal);
+    mixer.remove();
+    let resumeMix=false;
+    function openMixer(){
+      audio.unlock();
+      resumeMix=!paused;
+      if(resumeMix)pause();
+      root.append(mixer);mixer.showModal();
+    }
+    mixer.addEventListener('close',()=>{
+      mixer.remove();
+      if(resumeMix&&paused&&!document.hidden)resume();
+      else if(!paused)action('sound').focus();
+    },opts);
     function resize(){
       const style=getComputedStyle(host);
       const available=host.clientWidth-parseFloat(style.paddingRight)-parseFloat(style.paddingLeft);
@@ -189,12 +206,12 @@ const SilentLibrary = (() => {
       root.classList.toggle('fc-sl-danger',hearts===1);
       el('hearts').setAttribute('aria-label',hearts+' tim');
       el('turn').textContent=state==='ready'||state==='intro'?count+' từ':'Lượt '+(attempts+(state==='ask'?1:0))+(match.battle.combo>=2?'  ·  ×'+match.battle.combo:'');
-      el('energy').hidden=level<8;
-      const b=match.battle;
-      if(level>=8){
-        el('energy').textContent=b.awake?'✦ Thức tỉnh · '+b.awake+' lượt · +20%':'Tinh lực  '+'◆'.repeat(b.energy)+'◇'.repeat(5-b.energy);
-        root.classList.toggle('fc-sl-awake',b.awake>0);
-      }
+      const b=match.battle,rank=SilentEvolution.rank(b);
+      el('energy').hidden=state==='ready';
+      el('energy').title=SilentEvolution.names[rank]+' · Đúng +1, nhanh hay phản đòn +2, sai −1';
+      el('energy').textContent='Tinh lực · '+SilentEvolution.status(b,level);
+      root.classList.toggle('fc-sl-awake',rank===5);
+      root.dataset.form=rank;
       el('pair').hidden=level!==9&&!(level===11&&b.mode==='pair');
       el('bar').parentElement.hidden=level===9;
       if(!el('pair').hidden){
@@ -209,7 +226,7 @@ const SilentLibrary = (() => {
     }
     function ready(index){
       cancelAnimationFrame(frame);
-      state='ready'; level=index;config=levels[level];
+      state='ready'; level=index;config=levels[level];audio.prepare(level);
       el('title').hidden=true;
       count=Math.min(pool.length,config.count);
       total=hp=count*(config.life||100);hearts=5;elapsed=0;event=null;
@@ -261,11 +278,11 @@ const SilentLibrary = (() => {
       match=encounter(level,total);reserved=null;
       root.dataset.skill='';
       perfect=true;
-      introDuration=seenIntros.has(level)?750:config.intro||SilentCinematics.introMs[level];
+      introDuration=seenIntros.has(level)?750:audio.tracks[level]*1000;
       if(liteMode())introDuration=Math.min(introDuration,1080);
       seenIntros.add(level);
       if(!stillMode()){
-        state='intro';root.dataset.state=state;introStart=elapsed;
+        state='intro';root.dataset.state=state;introStart=elapsed;audio.intro(introDuration);
         panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương ${level<4?'I':level<8?'II':'III'} · ${config.place||'Thư viện cổ'}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
         el('title').innerHTML=`<small>✦　CẤP ${level+1}　✦</small><b>${config.name}</b><span>${config.title||SilentCinematics.titles[level]}</span>`;
         el('title').hidden=false;
@@ -274,6 +291,7 @@ const SilentLibrary = (() => {
       }else play();
     }
     function play(){
+      audio.combat();
       el('title').hidden=true;
       panel.innerHTML=`
         <div class="fc-sl-line"><small data-el="questionNo"></small><b data-el="seconds"></b></div>
@@ -327,7 +345,7 @@ const SilentLibrary = (() => {
       el('sentence').replaceChildren(q.parts[0],gap,q.parts[1]);
       el('sentence').scrollTop=0;
       el('message').textContent='';
-      const input=$('input');
+      const input=$('.fc-sl-controls input');
       input.value='';input.maxLength=Math.max(500,current.term.length*2);
       input.readOnly=action('hint').disabled=action('submit').disabled=false;
       input.focus({preventScroll:true});
@@ -339,10 +357,10 @@ const SilentLibrary = (() => {
       const n=current.letters.length,meaning=current.card.vietnamese;
       el('message').textContent=(n>1?current.letters[0]+'… · ':'')+n+' ký tự'+
         (typeof meaning==='string' && meaning && !norm(meaning).includes(norm(current.term))?' · '+meaning:'')+' · 50 sát thương';
-      action('hint').disabled=true;$('input').focus();
+      action('hint').disabled=true;$('.fc-sl-controls input').focus();
     }
     function submit(timeout){
-      const input=$('input'),answer=norm(input.value);
+      const input=$('.fc-sl-controls input'),answer=norm(input.value);
       if(!timeout&&!answer){input.focus();return}
       const spent=elapsed-startTime;
       const ok=!timeout && answer===norm(current.term);
@@ -360,6 +378,8 @@ const SilentLibrary = (() => {
       const {damage}=event;
       event.lostCombo=lostCombo;
       Object.assign(event,match.spell?match.spell(event,ok&&damage>=hp,perfect):SilentSkills.choose(level,event,match.battle.combo,attempts+1,ok&&damage>=hp,perfect));
+      SilentEvolution.advance(match.battle,event);
+      if(event.judgement)event.name+=' · Phán Quyết Thiên Giới';
       attempts++;
       input.readOnly=action('hint').disabled=action('submit').disabled=true;
       if(ok){
@@ -374,10 +394,12 @@ const SilentLibrary = (() => {
           cleared=level+1;
           try{localStorage.setItem(storageKey,String(cleared))}catch{}
         }
-        const warning=level>=8?(event.backlash?' · Sóng đánh −1 tim':event.ascend?' · Thức tỉnh!':event.scene?' · '+event.scene:''):match.battle.charge>=5?' · Sắp có sét!':event.transition===2?' · Nhật thực':match.battle.lastBreath?' · Sắp phun lửa!':event.transition===3?' · Lộ lõi mặt trời':'';
-        el('message').textContent=label+(damage?'  −'+damage+' HP':'')+warning;
+        const warning=level>=8?(event.backlash?' · Sóng đánh −1 tim':event.scene?' · '+event.scene:''):match.battle.charge>=5?' · Sắp có sét!':event.transition===2?' · Nhật thực':match.battle.lastBreath?' · Sắp phun lửa!':event.transition===3?' · Lộ lõi mặt trời':'';
+        const evolution=event.ascend&&hp?' · '+SilentEvolution.names[event.rank]:'';
+        el('message').textContent=label+(damage?'  −'+damage+' HP':'')+warning+evolution;
         state=!hp?'win':!hearts?'miss':morph?'morph':'hit';
-        const recovery=morph?(level===11?3400:2450):!hearts?2000:event.ascend&&!stillMode()?1380:event.transition?1050:510;
+        const recovery=morph?(level===11?3400:2450):!hearts?2000:
+          Math.max(event.transition?1050:510,stillMode()?0:SilentEvolution.duration(event));
         phaseEnd=elapsed+(hp?recovery:(stillMode()?300:config.end||SilentCinematics.defeatMs[level]));
         if(morph||!hp&&level>=8&&!stillMode()){
           event.sceneMs=phaseEnd-elapsed;
@@ -394,9 +416,11 @@ const SilentLibrary = (() => {
         state='miss';phaseEnd=elapsed+2000;
       }
       root.dataset.state=state;hud();staticScene=false;
+      audio.answer(event,!hp,!hearts);
       if(state==='hit')el('turn').textContent='Lượt '+(attempts+1)+(match.battle.combo>=2?'  ·  ×'+match.battle.combo:'');
     }
     function finish(won){
+      audio.clear();
       state='result';root.dataset.state=state;
       action('pause').disabled=true;save();
       if(won && (level===7||level===11)){
@@ -470,7 +494,7 @@ const SilentLibrary = (() => {
       }
       if(still && staticScene && !force)return;
       draw(elapsed,total?hp/total:1,state==='ask'?(elapsed-startTime)/limit:0,event,still,lite,
-        {...match.battle,hearts,entry,morph:state==='morph',typed:$('input')?.value.length||0,asking:state==='ask',
+        {...match.battle,hearts,entry,morph:state==='morph',typed:$('.fc-sl-controls input')?.value.length||0,asking:state==='ask',
          lost:state==='result'&&hp>0});
       staticScene=still;
     }
@@ -490,27 +514,31 @@ const SilentLibrary = (() => {
       if(paused||state==='result'||state==='ready'||state==='dawn')return;
       tick(performance.now());
       if(state==='result'||state==='dawn')return;
-      paused=true;cancelAnimationFrame(frame);cover.hidden=false;
+      paused=true;audio.pause();cancelAnimationFrame(frame);cover.hidden=false;
       panel.inert=$('header').inert=true;action('resume').focus();
     }
     function resume(){
       if(!paused||document.hidden)return;
-      paused=false;cover.hidden=true;panel.inert=$('header').inert=false;
-      (action('skip')||$('input')).focus();animate();
+      paused=false;audio.resume();cover.hidden=true;panel.inert=$('header').inert=false;
+      (action('skip')||$('.fc-sl-controls input')).focus();animate();
     }
     function skipScene(){
       if(paused||level<8)return;
+      audio.cut();
       if(state==='win'){elapsed=phaseEnd;finish(true)}
       else if(state==='morph'){event=null;next();animate()}
     }
     function interruptHit(){
       if(!paused&&state==='hit'){
         tick(performance.now());
-        if(state==='hit')unlock();
+        if(state==='hit'){
+          if(event.transform||event.judgement){event=null;audio.cut()}
+          unlock();
+        }
       }
     }
-    root.addEventListener('beforeinput',interruptHit,opts);
-    root.addEventListener('input',()=>{interruptHit();staticScene=false},opts);
+    root.addEventListener('beforeinput',e=>{if(!mixer.open)interruptHit()},opts);
+    root.addEventListener('input',()=>{if(!mixer.open){interruptHit();staticScene=false}},opts);
     function answer(kind){
       interruptHit();
       if(paused||state!=='ask')return;
@@ -521,8 +549,10 @@ const SilentLibrary = (() => {
       const btn=e.target.closest('[data-do]');
       if(!btn||btn.disabled)return;
       switch(btn.dataset.do){
+        case 'sound': openMixer();break;
+        case 'mixClose': mixer.close();break;
         case 'exit': hooks.exit();break;
-        case 'level': if(+btn.dataset.index<=cleared)ready(+btn.dataset.index);break;
+        case 'level': if(+btn.dataset.index<=cleared){ready(+btn.dataset.index);audio.ui()}break;
         case 'start': case 'retry': begin();break;
         case 'skip': if(state==='intro')play();break;
         case 'summary': summary(true);break;
@@ -535,7 +565,7 @@ const SilentLibrary = (() => {
       }
     },opts);
     root.addEventListener('keydown',e=>{
-      if(e.isComposing||e.keyCode===229)return;
+      if(mixer.open||e.isComposing||e.keyCode===229)return;
       if(!paused&&level>=8){
         if(e.key==='Enter'&&(state==='win'||state==='morph')){
           e.preventDefault();if(!e.repeat)skipScene();return;
@@ -565,7 +595,7 @@ const SilentLibrary = (() => {
     ready(level);
     return {destroy(){
       cancelAnimationFrame(frame);controls.abort();observer.disconnect();
-      state='closed';save();root.remove();
+      state='closed';audio.destroy();mixer.close();save();root.remove();
     }};
   }
   return {mount};

@@ -195,8 +195,8 @@ const SilentAbyss=(()=>{
       }
       c.drawImage(floorArt.canvas,0,0);
       if(!lite&&!still&&b.combo>=3)for(const x of [17,165,427])glow(x,199,42,accent,.36);
-      SilentAwakening.hero(p,c,s);
-      if(!still)SilentAwakening.spell(p,c,s);
+      SilentAscension.draw(p,c,s,SilentAwakening.hero);
+      if(!still){SilentAwakening.spell(p,c,s);SilentDivine.draw(p,c,s)}
       SilentDepthScenes.front(p,c,s);
       c.restore();
     };

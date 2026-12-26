@@ -22,8 +22,8 @@ const SilentHero=(()=>{
   function draw(p,c,s){
     const {t,hx,ground,dt,impact,b,still,lite,event}=s;
     const {box,poly,line,oval,star,glow,ring,gem,text}=p;
-    const ascended=event?.kind==='genesis'&&dt<.9||event?.kind==='dawn'&&impact<.6;
-    const n=ascended?Math.max(10,b.combo||0):b.combo||0;
+    const n=b.combo||0;
+    const [sea,jade,deep,mint]=SilentAscension.palettes[s.skin||0];
     const mode=pose(s),down=mode==='defeat',won=mode==='victory';
     const hit=mode==='hurt'?max(0,1-impact*1.68):0;
     const weak=mode==='critical',look=mode==='thinking';
@@ -32,27 +32,9 @@ const SilentHero=(()=>{
     const bend=down?9:weak?4:look?1:0;
     const gold=n>=5?sun:mint;
     const x=round(hx-hit*8),y=ground;
-    if(n>=3&&!down&&!won){
-      ring(x,y,25,4,gold);ring(x,y,28,6,gold);
-      for(let i=0;i<8;i++)box(x+cos(t+i*PI/4)*26,y+sin(t+i*PI/4)*5,2,1,ivory);
-    }
-    if(n>=7&&!down&&!won){
-      if(!lite)glow(x-5,y-22,32,n>=10?sun:mint,.42);
-      for(let i=0;i<5;i++){
-        const a=t*1.4+i*1.257;
-        text('✦◇✧△✧'[i],x+cos(a)*29,y-18+sin(a)*10,gold,7);
-      }
-    }
     const sway=round(3*sin(4*t)+hit*7+thrust*3);
     p.on(c,()=>{
       c.translate(x,y);
-      if(n>=7&&!won&&!down){
-        for(let j=0;j<5;j++){
-          const u=-30-j*2+round(sin(t*4+j*.35)*3),v=-48+j*6;
-          poly(n>=10?'#f28c48':'#328cb3',-5,-15,u,v,u+6,v+10,-6,-11);
-          line(-6,-16,u,v,n>=10?ivory:mint);
-        }
-      }
       // Boots, rear hem and wind-blown folds
       box(-9,-6,10,6,ink);box(4,-6,10,6,ink);
       box(-7,-4,6,2,rim);box(7,-4,5,2,rim);

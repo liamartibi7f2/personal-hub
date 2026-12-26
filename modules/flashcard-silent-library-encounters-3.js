@@ -91,7 +91,8 @@ const SilentDeep=(()=>{
         b.seals=b.seals.filter(x=>x.card!==q.card);b.broken++;
         e.reflect=true;
       }
-      const scale=power&&!hint?1.2:1;
+      // Snapshot the attacking form. A threshold crossed on this answer buffs the next one.
+      const scale=hint?1:1+SilentEvolution.bonus[SilentEvolution.rank(b)]/100;
       e.damage=Math.round(e.damage*scale);
       if(b.mode==='pair'||b.mode==='rage'){
         const before=b.pair.slice(),i=b.target;
@@ -133,11 +134,6 @@ const SilentDeep=(()=>{
       if(b.phase!==e.form){
         e.transition=b.phase;
         e.scene=final?(b.phase===2?'Thiên Thần Sa Ngã':'Ngày Tàn Ngôn Ngữ'):twin?'Thủy Triều Cuồng Nộ':'Nghịch Tấu';
-      }
-      if(power)b.awake--;
-      else{
-        b.energy=Math.max(0,Math.min(5,b.energy+(!ok?-1:hint?0:fast||e.reflect?2:1)));
-        if(b.energy===5){b.awake=3;b.energy=0;e.ascend=true}
       }
       return e;
     }

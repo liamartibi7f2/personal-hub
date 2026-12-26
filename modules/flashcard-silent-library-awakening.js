@@ -5,50 +5,18 @@ const SilentAwakening=(()=>{
   const ink='#0b0823',deep='#1d2451',sea='#135677',jade='#12a89d',aqua='#72fff0',
     gold='#ffc656',ivory='#fff4bf',white='#ffffff',amber='#b35e35',pink='#ff82d8';
   const clamp=x=>min(1,max(0,x));
-  function wings(p,x,y,t,k){
-    const {line,poly,star}=p;
-    for(const d of [-1,1])for(let row=2;row>=0;row--){
-      const lift=sin(t*3+row*.4)*9;
-      for(let j=0;j<8;j++){
-        const a=-.87+.61*row+.073*j;
-        const r=(85-5*j-10*row)*k;
-        const u=x+d*(9+cos(a)*r),v=y-6+sin(a)*r+lift;
-        const h=x+d*(5+row*2),b=y+row*4;
-        poly('#794d68',h,b-6,u,v,u-d*14,v+17,h+d*10,b+8);
-        poly(j%2?gold:'#f2925b',h,b-5,u,v,u-d*12,v+15,h+d*12,b+6);
-        poly(j%3?white:ivory,h,b-4,u,v,u-d*15,v+10,h+d*13,b+4);
-        line(h,b,u,v,ivory);
-        if(j===0)star(u,v,2,aqua);
-      }
-    }
-  }
   function hero(p,c,s){
     const {b,dt,event:e,impact,t,hx:x,ground:g,hit,kill,still,lite,death}=s;
     const {line,poly,box,oval,gem,star,glow,ring,book}=p;
     const last=kill&&s.j===3&&dt<6.3&&!still;
-    const awaken=(!still&&e?.ascend&&dt<1.28);
-    const active=b.awake||last||e?.power&&impact<.42;
-    const k=last?clamp((dt-1.6)*.95):awaken?clamp((dt-.41)/.58):active?1:0;
     const hurt=!still&&(!hit||e?.backlash)&&impact>=0?clamp(1-impact/.56):0;
     const weak=b.hearts===1,down=b.lost||!b.hearts&&impact>.26;
     const fire=!still&&hit&&impact<.23&&!last;
     const thrust=fire?sin(PI*clamp(dt/(e.contact+.23))):0;
-    const flying=last?clamp((dt-1.6)/1.5)*clamp((6.3-dt)/1.4):k*.17;
-    const y=round(g-56*flying+sin(t*3)*(k?3:1)+(down?9:weak?3:0));
+    const y=round(g+sin(t*3)+(down?9:weak?3:0));
     const u=round(x-hurt*10+thrust*8);
-    const bright=k>.3,base=bright?'#ffe0a0':sea,mid=bright?white:jade,shade=bright?'#bf7962':deep;
-    oval(x,g+1,21,3,ink);
-    if(k||b.combo>=3){
-      if(!lite)glow(x,y-28,70,k?gold:aqua,.43);
-      for(let i=0;i<2;i++)ring(x,g,42+i*7,8+i*2,k?gold:aqua);
-      for(let i=0;i<9;i++)star(x+cos(t+i*.7)*45,g+sin(t+i*.7)*9,1,white);
-    }
-    if(k&&!down){
-      SilentSkills.circle(p,u,y-34,round(29+k*12),t,gold);
-      wings(p,u,y-25,t,k);
-      for(let i=0;i<2;i++)book(u+(i?1:-1)*35,y-41+sin(t*3+i*3)*9,7);
-      for(let i=0;i<(lite?5:22);i++)star(u+sin(t+i*7)*53,y-(t*25+i*9)%75,1,gold);
-    }
+    const bright=s.skin>=4,[base,mid,shade,aqua]=SilentAscension.palettes[s.skin||0];
+    if(!s.skin)oval(x,g+1,21,3,ink);
     onBody();
     function onBody(){
       p.on(c,()=>{
@@ -107,15 +75,6 @@ const SilentAwakening=(()=>{
       const a=u+22,h=round(y-14+sin(t*3)*2);
       book(a,h,12);line(a-11,h+1,a,h+5,gold,2);gem(a,h+5,2,aqua);
       poly(white,a,h,a+cos(t*5)*9,h-7,a,h-4);
-    }
-    if(awaken){
-      const f=clamp((dt-.28)/.96);
-      ring(x,y-25,round(f*92),round(f*92),gold);
-      if(f<.62&&f>0){
-        const w=round(22*sin(f*5));
-        box(x-w,0,w*2,g,'#ffee8c80');line(x,0,x,g,white,3);
-      }
-      if(f>.37&&f<.98)p.text('THỨC TỈNH',x,y-79,ivory,12);
     }
   }
   function spell(p,c,s){

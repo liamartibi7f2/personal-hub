@@ -234,6 +234,30 @@ body:is(.theme-optimized,.perf-lite) .fc-sl-hud { background:#0b0917; padding-bo
   .fc-sl-deep .fc-sl-panel { padding-block:10px; margin-top:10px; }
   .fc-sl-deep .fc-sl-sentence { min-height:3.1em; }
 }
+.fc-sl .fc-sl-actions { display:flex; align-items:center; gap:6px; }
+.fc-sl header [data-do=sound] { padding:7px; min-width:34px; display:grid; place-items:center; }
+.fc-sl [data-do=sound]:not(.is-muted) .cross,.fc-sl .is-muted .waves { display:none; }
+.fc-sl .fc-sl-mixer { width:min(385px,94vw); padding:20px; margin:auto; background:var(--sl-panel);
+  color:var(--sl-fg); font:500 14px/1.45 var(--font-body); border-radius:var(--sl-r); border:1px solid var(--sl-line); }
+.fc-sl .fc-sl-mixer::backdrop { background:#030416aa; }
+.fc-sl .fc-sl-mixer b { font:600 24px Georgia,serif; color:var(--sl-accent); }
+.fc-sl .fc-sl-mixer .fc-sl-line { margin-bottom:12px; }
+.fc-sl .fc-sl-mixer button { padding:3px 10px; font-size:19px; }
+.fc-sl .fc-sl-mixer label { display:flex; align-items:center; gap:12px; min-height:39px; cursor:pointer; }
+.fc-sl .fc-sl-mixer input { accent-color:var(--sl-accent); padding:0; margin:0; cursor:pointer; }
+.fc-sl .fc-sl-mixer input[type=range] { width:36%; min-width:48px; margin-left:auto; flex:none; }
+.fc-sl .fc-sl-mixer input[type=checkbox] { flex:none; width:17px; height:17px; }
+.fc-sl .fc-sl-mixer output { color:var(--sl-gold); min-width:40px; font-variant-numeric:tabular-nums; text-align:right; }
+.fc-sl .fc-sl-mixer label:nth-child(7) { margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--sl-line); }
+.fc-sl .fc-sl-mixer small { margin-top:10px; }
+.fc-sl [data-el=energy] { color:#9deee7; font-size:12px; font-variant-numeric:tabular-nums; }
+.fc-sl.fc-sl-awake [data-el=energy] { color:#ffe08b; font-weight:700; }
+.fc-sl:not(.fc-sl-deep) [data-el=energy]:not([hidden]) { display:inline-block; margin-left:8px; }
+.fc-sl:not(.fc-sl-deep) [data-el=turn] { display:inline-block; }
+@container (max-width:610px) {
+  .fc-sl header button { min-width:auto; padding-inline:8px; }
+  .fc-sl [data-el=energy] { font-size:10px; }
+}
 @media (prefers-reduced-motion:reduce) {
   .fc-sl * { transition:none!important; transform:none; }
   .fc-sl button:active:enabled { transform:none; }
