@@ -2404,9 +2404,9 @@ return '<option value="' + _esc(p.value) + '"' + (p.value === 'bottom' ? ' selec
     return _fcStoreImage(compressed);
   }
   function _fcSourceHTML(source) {
-    if(source?.kind==='generated') return '<small class="fc-image-credit" style="display:block;font-size:.68rem;max-width:100%;overflow-wrap:anywhere">AI-generated illustration · local browser only</small>';
+    if(source?.kind==='generated') return '<small class="fc-image-credit">AI-generated illustration · local browser only</small>';
     if(source?.kind!=='commons' || !_fcHttpUrl(source.sourceUrl)) return '';
-    return '<small class="fc-image-credit" style="display:block;font-size:.68rem;max-width:100%;overflow-wrap:anywhere"><a href="'+_esc(_fcHttpUrl(source.sourceUrl))+'" target="_blank" rel="noopener noreferrer">'+_esc(source.title||'Wikimedia Commons')+'</a> · '+_esc(source.author||'')+' · '+(_fcHttpUrl(source.licenseUrl)?'<a href="'+_esc(_fcHttpUrl(source.licenseUrl))+'" target="_blank" rel="noopener noreferrer">'+_esc(source.license||'')+'</a>':_esc(source.license||''))+'</small>';
+    return '<small class="fc-image-credit"><a href="'+_esc(_fcHttpUrl(source.sourceUrl))+'" target="_blank" rel="noopener noreferrer">'+_esc(source.title||'Wikimedia Commons')+'</a> · '+_esc(source.author||'')+' · '+(_fcHttpUrl(source.licenseUrl)?'<a href="'+_esc(_fcHttpUrl(source.licenseUrl))+'" target="_blank" rel="noopener noreferrer">'+_esc(source.license||'')+'</a>':_esc(source.license||''))+'</small>';
   }
 
   async function _generateCardData(word, thinking = "LOW") {
@@ -5436,6 +5436,15 @@ const prompt = buildAIPrompt(word, _aiSchema) +
      ADD CARD — GEMINI-POWERED MODAL  (PRESERVED VERBATIM)
      ========================================================== */
 
+  function _fcStudioImageOption(value, title, detail, iconPath) {
+    return `<label class="fc-mode-option">
+      <span class="fc-mode-option__icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPath}"/></svg></span>
+      <span class="fc-mode-option__copy"><strong>${title}</strong><small>${detail}</small></span>
+      <input type="radio" name="fc-image-mode" value="${value}" ${value === "off" ? "checked" : ""}>
+    </label>`;
+  }
+
+
   function _showAddForm() {
     // Prevent multiple overlays
     if (document.getElementById('add-card-overlay')) return;
@@ -5444,20 +5453,20 @@ const prompt = buildAIPrompt(word, _aiSchema) +
 
     const overlay = document.createElement('div');
     overlay.id = 'add-card-overlay';
-    overlay.className = 'add-card-overlay';
+    overlay.className = 'add-card-overlay fc-studio-layer';
     overlay.innerHTML = `
-      <div class="generate-modal glass" id="generate-modal">
-        <!-- Header -->
-        <div class="generate-modal-header">
-          <div class="generate-modal-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="10" stroke="var(--accent-primary)" stroke-width="1.5"/>
-              <circle cx="12" cy="12" r="4" fill="var(--accent-primary)" opacity="0.5"/>
-              <path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="var(--accent-primary)" stroke-width="1" opacity="0.4"/>
+      <div class="generate-modal glass fc-studio fc-studio--generate" id="generate-modal" role="dialog" aria-labelledby="fc-generate-title">
+        <div class="generate-modal-header fc-studio__header">
+          <div class="generate-modal-icon fc-studio__seal" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.75 7.75h12.5v11.5H4.75zM8 4.75h12.25V16M8.2 11.55h5.5M8.2 15.25h3.8"/>
+              <path d="M16.7 1.75v3M15.2 3.25h3"/>
             </svg>
           </div>
-          <h3 class="generate-modal-title">Generate Flashcard</h3>
-          <p class="generate-modal-subtitle">Powered by Gemini AI</p>
+          <div class="fc-studio__heading">
+            <h3 class="generate-modal-title" id="fc-generate-title">${_fcT("Generate Flashcard","Tạo flashcard")}</h3>
+            <p class="generate-modal-subtitle">${_fcT("Turn a word or phrase into a study card.","Tạo thẻ ôn tập từ một từ hoặc cụm từ.")}</p>
+          </div>
         </div>
 
         <!-- API Key section (only shown if no key is configured) -->
@@ -5478,13 +5487,13 @@ const prompt = buildAIPrompt(word, _aiSchema) +
           </p>
         </div>
 
-        <!-- Word input -->
+        <label class="fc-studio__label" for="input-word">${_fcT("Word or phrase","Từ hoặc cụm từ")}</label>
         <div class="generate-input-row">
           <input
             type="text"
             id="input-word"
             class="generate-word-input"
-            placeholder="Enter a word (e.g. Serendipity)"
+            placeholder="${_fcT("e.g. serendipity","Ví dụ: serendipity")}"
             autocomplete="off"
             ${!hasApiKey ? 'disabled' : ''}
           >
@@ -5493,7 +5502,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
             id="btn-generate"
             ${!hasApiKey ? 'disabled' : ''}
           >
-            <span id="btn-generate-text">Generate</span>
+            <span id="btn-generate-text">${_fcT("Generate","Tạo thẻ")}</span>
             <span id="btn-generate-spinner" class="generate-spinner-hidden">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" class="spinner-svg">
                 <circle cx="9" cy="9" r="7" stroke="rgba(0,0,0,0.3)" stroke-width="2"/>
@@ -5503,21 +5512,32 @@ const prompt = buildAIPrompt(word, _aiSchema) +
           </button>
         </div>
 
-        <label style="display:block;margin:.6rem 0">${_fcT("Gemini Helium thinking level","Mức suy luận Gemini Helium")}
-          <select id="fc-thinking-level" style="max-width:100%;margin-left:.3rem"><option value="LOW" selected>${_fcT("Low / fast","Thấp / nhanh")}</option><option value="MEDIUM">${_fcT("Medium / legal / technical vocabulary","Trung bình / từ vựng pháp lý, kỹ thuật")}</option></select>
-        </label>
-        <fieldset class="fc-image-mode" style="margin:.8rem 0"><legend>${_fcT("Image mode","Chế độ hình ảnh")}</legend>
-          <label><input type="radio" name="fc-image-mode" value="off" checked> ${_fcT("Off (text only)","Tắt (chỉ văn bản)")}</label><br>
-          <label><input type="radio" name="fc-image-mode" value="auto"> ${_fcT("Auto Pick (Wikimedia Commons)","Tự chọn (Wikimedia Commons)")}</label><br>
-          <label><input type="radio" name="fc-image-mode" value="generate"> ${_fcT("AI Generate (Nano Banana 3)","Tạo ảnh AI (Nano Banana 3)")}</label>
-          <p style="font-size:.8rem;color:var(--text-muted);margin:.4rem 0">${_fcT("Auto Pick sends vocabulary keywords to Wikimedia Commons. AI Generate may incur a separate charge; the 1K result is compressed and stored in this browser only.","Tự chọn gửi từ khoá tới Wikimedia Commons. Tạo ảnh AI có thể tính phí riêng; ảnh 1K chỉ lưu trong trình duyệt này sau khi nén.")}</p>
+        <div class="fc-studio__setting">
+          <label for="fc-thinking-level">${_fcT("Thinking level","Mức suy luận")}</label>
+          <div class="fc-studio__select">
+            <select id="fc-thinking-level">
+              <option value="LOW" selected>${_fcT("Low · fast","Thấp · nhanh")}</option>
+              <option value="MEDIUM">${_fcT("Medium · legal or technical terms","Trung bình · thuật ngữ pháp lý, kỹ thuật")}</option>
+            </select>
+          </div>
+          <span class="fc-studio__model">Gemini Helium</span>
+        </div>
+        <fieldset class="fc-image-mode" aria-describedby="fc-image-mode-details">
+          <legend>${_fcT("Image mode","Chế độ hình ảnh")}</legend>
+          <div class="fc-mode-list">
+            ${_fcStudioImageOption("off", _fcT("Off","Tắt"), _fcT("Text only","Chỉ văn bản"), 'M5 5.5h10v9H5zM7.5 8.5h5M7.5 11.5h3')}
+            ${_fcStudioImageOption("auto", _fcT("Auto Pick","Tự chọn"), "Wikimedia Commons", 'M3.5 4.5h13v11h-13zM3.5 13l4-4 3.2 3.2 2-2 3.8 3.8M12 7.3h.1')}
+            ${_fcStudioImageOption("generate", _fcT("AI Generate","Tạo ảnh AI"), _fcT("Nano Banana 3 · may incur a charge","Nano Banana 3 · có thể tính phí"), 'M10 2.8l1.8 5.4 5.4 1.8-5.4 1.8-1.8 5.4-1.8-5.4L2.8 10l5.4-1.8zM15.8 3.5v3.3M14.2 5.1h3.2')}
+          </div>
+          <p class="fc-studio__help" id="fc-image-mode-details">${_fcT("Auto Pick sends keywords to Wikimedia Commons. AI-generated images stay in this browser only.","Tự chọn gửi từ khoá đến Wikimedia Commons. Ảnh AI chỉ lưu trong trình duyệt này.")}</p>
         </fieldset>
+
         <!-- Loading / status area -->
-        <div class="generate-status" id="generate-status"></div>
+        <div class="generate-status" id="generate-status" role="status"></div>
 
         <!-- Footer actions -->
         <div class="generate-modal-footer">
-          <button class="btn btn-ghost" id="btn-cancel-form">Cancel</button>
+          <button class="btn btn-ghost" id="btn-cancel-form">${_fcT("Cancel","Hủy")}</button>
           ${hasApiKey ? '' : `
           <button class="btn btn-ghost btn-sm" id="btn-toggle-key">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -5746,7 +5766,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
     if (document.getElementById('card-editor-overlay')) return;
 
     const isEdit = !!card && !isPrefill;
-    const title = isPrefill ? 'Review AI Card' : (isEdit ? 'Edit Card' : 'New Card');
+    const title = isPrefill ? _fcT("Review AI Card","Xem lại thẻ AI") : (isEdit ? _fcT("Edit Card","Sửa thẻ") : _fcT("New Card","Tạo thẻ mới"));
     const subtitle = isPrefill ? 'Edit fields below, then save to your deck' : (isEdit ? `Editing "${card.term}"` : 'Fill in the fields manually');
 
     const term = card ? card.term : '';
@@ -5762,16 +5782,19 @@ const prompt = buildAIPrompt(word, _aiSchema) +
 
     const overlay = document.createElement('div');
     overlay.id = 'card-editor-overlay';
-    overlay.className = 'add-card-overlay';
+    overlay.className = 'add-card-overlay fc-studio-layer';
     overlay.innerHTML = `
-      <div class="card-editor-modal glass" id="card-editor-modal">
-        <!-- Header -->
-        <div class="generate-modal-header">
-          <div class="generate-modal-icon">
-            <span style="font-size:1.8rem;">${isEdit ? '✏️' : '📝'}</span>
+      <div class="card-editor-modal glass fc-studio fc-studio--editor" id="card-editor-modal" role="dialog" aria-labelledby="fc-editor-title">
+        <div class="generate-modal-header fc-studio__header">
+          <div class="generate-modal-icon fc-studio__seal" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 4.5H4.75v14.75H19v-6.5M7.75 15.5h4M15.1 6.4l2.5 2.5m-4.75 4.76-3.3.75.74-3.32 7.1-7.07a1.77 1.77 0 1 1 2.5 2.5z"/>
+            </svg>
           </div>
-          <h3 class="generate-modal-title">${title}</h3>
-          <p class="generate-modal-subtitle">${_esc(subtitle)}</p>
+          <div class="fc-studio__heading">
+            <h3 class="generate-modal-title" id="fc-editor-title">${title}</h3>
+            <p class="generate-modal-subtitle">${_esc(subtitle)}</p>
+          </div>
         </div>
 
         <!-- Scrollable form body -->
@@ -5803,6 +5826,30 @@ const prompt = buildAIPrompt(word, _aiSchema) +
             <textarea id="ceditor-describe" class="card-editor-textarea" rows="2" placeholder="One definition per line">${_esc(describe)}</textarea>
           </div>
 
+          <section class="fc-media-panel" aria-labelledby="fc-media-title">
+            <div class="fc-media-panel__head">
+              <span class="fc-mode-option__icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h13v11h-13zM3.5 13l4-4 3.2 3.2 2-2 3.8 3.8M12 7.3h.1"/></svg></span>
+              <div>
+                <h4 id="fc-media-title">${_fcT("Visual memory","Hình ảnh gợi nhớ")}</h4>
+                <p>${_fcT("Optional · shown on the front of the card","Không bắt buộc · hiển thị trên mặt trước")}</p>
+              </div>
+            </div>
+            <div class="fc-media-panel__grid">
+              <div class="fc-media-controls">
+                <label for="ceditor-image">${_fcT("Image or URL","Ảnh hoặc liên kết")}</label>
+                <input type="text" id="ceditor-image" class="card-editor-input hub-flashcard-visual-input" value="${_esc(imageUrl)}" placeholder="${_fcT("Paste an image or URL","Dán ảnh hoặc liên kết")}" autocomplete="off">
+                <label for="fc-image-search">${_fcT("Image search keywords","Từ khoá tìm ảnh")}</label>
+                <input id="fc-image-search" class="card-editor-input" maxlength="140" value="${_esc(_fcImageQuery(card))}" placeholder="${_fcT("e.g. court judge gavel","Ví dụ: court judge gavel")}">
+                <div class="fc-media-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" id="fc-pick-image">${_fcT("Find / next image","Tìm / ảnh tiếp")}</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="fc-remove-image">${_fcT("Remove image","Xóa ảnh")}</button>
+                </div>
+              </div>
+              <div id="fc-editor-media-preview" class="fc-media-preview" data-empty="${_fcT("Image preview","Xem trước ảnh")}"></div>
+            </div>
+            <p id="fc-editor-media-status" class="fc-studio__help" role="status"></p>
+          </section>
+
           <div class="form-group">
             <label>Examples</label>
             <textarea id="ceditor-examples" class="card-editor-textarea" rows="2" placeholder="One example sentence per line">${_esc(examples)}</textarea>
@@ -5816,19 +5863,6 @@ const prompt = buildAIPrompt(word, _aiSchema) +
           <div class="form-group">
             <label>Usage Notes</label>
             <textarea id="ceditor-note" class="card-editor-textarea" rows="2" placeholder="One usage note per line">${_esc(note)}</textarea>
-          </div>
-
-          <div class="form-group">
-            <label>🖼️ Visual Memory (Optional)</label>
-            <input type="text" id="ceditor-image" class="card-editor-input hub-flashcard-visual-input" value="${_esc(imageUrl)}" placeholder="Paste an image from clipboard, or type a URL..." autocomplete="off">
-            <label for="fc-image-search">${_fcT("Image search keywords","Từ khoá tìm ảnh")}</label>
-            <input id="fc-image-search" class="card-editor-input" maxlength="140" value="${_esc(_fcImageQuery(card))}" placeholder="Optional: e.g., court judge gavel">
-            <div class="fc-media-actions" style="display:flex;gap:.35rem;flex-wrap:wrap;margin:.4rem 0">
-              <button type="button" class="btn btn-ghost btn-sm" id="fc-pick-image">${_fcT("Find / next image","Tìm / ảnh tiếp")}</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="fc-remove-image">${_fcT("Remove image","Xóa ảnh")}</button>
-            </div>
-            <div id="fc-editor-media-preview"></div><p id="fc-editor-media-status" role="status" style="font-size:.8rem"></p>
-            <span style="font-family:var(--font-mono);font-size:0.6rem;color:var(--text-muted);">Shown on the card FRONT to boost recall. Copy an image (Ctrl+C), then paste it here (Ctrl+V). Auto-compresses to save space.</span>
           </div>
 
           <div class="form-group">
@@ -5846,8 +5880,8 @@ const prompt = buildAIPrompt(word, _aiSchema) +
 
         <!-- Footer actions -->
         <div class="generate-modal-footer">
-          <button class="btn btn-ghost" id="btn-cancel-editor">Cancel</button>
-          <button class="btn btn-primary" id="btn-save-card">Save Card</button>
+          <button class="btn btn-ghost" id="btn-cancel-editor">${_fcT("Cancel","Hủy")}</button>
+          <button class="btn btn-primary" id="btn-save-card">${_fcT("Save Card","Lưu thẻ")}</button>
         </div>
       </div>
     `;
@@ -5907,7 +5941,7 @@ const prompt = buildAIPrompt(word, _aiSchema) +
       const src=_fcImageSrc(input.value.trim());
       preview.replaceChildren();
       if(src) {
-        const img=document.createElement('img');img.referrerPolicy='no-referrer';img.src=src;img.alt='Visual memory preview';img.style.cssText='max-width:100%;width:auto;height:auto;max-height:180px;object-fit:contain';img.referrerPolicy='no-referrer';img.onerror=()=>{status.textContent='Image could not load. Choose another, or remove the image.';};preview.append(img);
+        const img=document.createElement('img');img.referrerPolicy='no-referrer';img.src=src;img.alt='Visual memory preview';img.onerror=()=>{status.textContent='Image could not load. Choose another, or remove the image.';};preview.append(img);
       } else if(input.value.trim()) status.textContent='Image not available here. Local generated images stay on their original browser.';
       preview.insertAdjacentHTML('beforeend',_fcSourceHTML(source));
       overlay._imageSource=source;
