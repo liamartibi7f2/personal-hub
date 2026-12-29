@@ -23,7 +23,9 @@ const SilentCitadel = (() => {
   function create(p,c,level){
     const {box,dot,line,poly,oval,glow,ring,star,gem,on,layer}=p;
     const fx=SilentLibraryEffects;
-    const boss=layer(400,225),floorLayer=layer(400,225),hills=layer(400,225);
+    const boss=layer(384,272),floorLayer=layer(400,225),hills=layer(400,225);
+    const skyLayer=layer(400,225);
+    skyLayer.opaque=true;
     let seed=41;
     const rand=n=>(seed=seed*16807%2147483647)%n;
     const stars=Array.from({length:100},()=>[rand(400),rand(122),rand(30)]);
@@ -126,18 +128,21 @@ const SilentCitadel = (() => {
     }
     function backdrop(t,day,e,still,lite){
       const k=min(3,floor(day)),f=day-k;
+      const sx=179-(day-2)*18,sy=148-45*(day-2);
       const key=round(day*48)+':'+round(e*32);
       if(key!==last){
         last=key;
         const pack=colors[k].map((a,i)=>'#'+mix(mix(a,colors[k+1][i],f),eclipse[i],e));
         [zenith,sky,horizon,cloud,peak,front,rock,edge]=pack;
         shadow='#'+mix('0c0b20','35213b',day/5);
-        hills.clearRect(0,0,400,225);on(hills,landscape);
-        floorLayer.clearRect(0,0,400,225);on(floorLayer,masonry);
+        // The sky and halo follow the daylight palette. Rays, stars and clouds
+        // still move on every animation frame, independently of boss HP.
+        skyLayer.sky(150,[[0,zenith],[.59,sky],[1,horizon]]);
+        if(day>1.05)skyLayer.glow(sx,sy,109,'#ffad57',.77);
+        hills.clear();on(hills,landscape);
+        floorLayer.clear();on(floorLayer,masonry);
       }
-      const grad=c.createLinearGradient(0,0,0,150);
-      grad.addColorStop(0,zenith);grad.addColorStop(.59,sky);grad.addColorStop(1,horizon);
-      box(0,0,400,225,grad);
+      c.blit(skyLayer,0,0);
       if(day<2.85){
         c.globalAlpha=clamp((2.85-day)*.75);
         for(const [x,y,a] of stars){
@@ -149,9 +154,7 @@ const SilentCitadel = (() => {
         for(let i=0;i<12;i++)box(x+11*cos(i*4),y+13*sin(i),2+i%4,1,'#e2d6ef');
         c.globalAlpha=1;
       }
-      const sx=179-(day-2)*18,sy=148-45*(day-2);
       if(day>1.05){
-        glow(sx,sy,109,'#ffad57',.77);
         if(!lite)for(let i=0;i<13;i++){
           const a=i*.48+.06*t;
           poly('#ffdb7418',sx,sy,sx+150*cos(a),sy+150*sin(a),sx+150*cos(a+.08),sy+150*sin(a+.08));
@@ -174,7 +177,7 @@ const SilentCitadel = (() => {
         }
       }
       c.globalAlpha=level===5?.9:.54;mist(0,13,level===5?8:1.6);c.globalAlpha=1;
-      c.drawImage(hills.canvas,0,0);
+      c.blit(hills,0,0);
       c.globalAlpha=.83;mist(13,23,3.5);mist(23,32,6);c.globalAlpha=1;
       for(let i=0;i<4;i++){
         const x=110+i*12,y=94-abs(i-2)*4+sin(t+i)*2;
@@ -191,7 +194,7 @@ const SilentCitadel = (() => {
           if(j>6&&j<16)box(x+j,y+12+v-round((5-abs(j-11))*.5),1,5-abs(j-11),'#ffdf8d');
         }
       }
-      c.drawImage(floorLayer.canvas,0,0);
+      c.blit(floorLayer,0,0);
       if(day<2.8)for(const x of [10,390,136]){
         box(x-1,154,3,23,shadow);box(x-4,153,9,4,rock);box(x-3,153,7,1,edge);
         c.globalAlpha=clamp(2.8-day);glow(x,147,24,'#ff8a38',.64);
@@ -215,15 +218,24 @@ const SilentCitadel = (() => {
     return function draw(time,ratio,charge,event,still,lite,b){
       const s=fx.sample(level,time,ratio,charge,event,still,lite,b);
       const {impact,t,entry,fall,kill,cast,strike,shake,recoil}=s;
-      const phase=b.phase;
+      s.pose=SilentLiving.pose(s);
+      const before=!still&&impact<0?event?.before:null;
+      const phase=before?.phase??b.phase;
+      const chargeCount=before?.charge??b.charge;
+      const armor=before?.armor??b.armor;
       const progress=event&&!still?event.previousRatio+(ratio-event.previousRatio)*ramp(impact,0,.62):ratio;
       const day=level-4+1-progress;
-      const eclipse=level===7?ramp(entry,.12,.38)*(1-fall)*(phase===1?.89:phase===2?1:.95):0;
-      c.save();box(0,0,400,225,'#191628');c.translate(shake,0);
+      const eclipseProgress=phase===1?.12:phase===2?1:.92;
+      const darken=!still&&event?.transition===2?.12+.88*ramp(impact,0,.55):eclipseProgress;
+      const eclipse=level===7?ramp(entry,.12,.38)*(1-fall)*darken:0;
+      c.save();if(shake)box(0,0,400,225,'#191628');c.translate(shake,0);
       backdrop(t,day,eclipse,still,lite);
       const drift=round(16*cos(day*PI/4));
       oval(79+drift,188,24,3,'#0c0c2099');
-      if(!kill)oval(289+drift,188,61,6,'#0c0c2099');
+      // Reserve room for the widest attack pose, shake and recoil. Keep feet pinned.
+      const anchor=[277,272,284,280][level-4];
+      const zoom=[1,1,.83,.82][level-4];
+      if(!kill)oval(anchor+drift,188,61,6,'#0c0c2099');
       const rise=clamp((entry-(level===7?.37:.12))/(level===7?.44:.71));
       const depth=level===6?0:round((1-rise)**2*182);
       if(entry<.6){
@@ -233,15 +245,18 @@ const SilentCitadel = (() => {
           for(let j=0;j<3;j++)poly(rock,x+j*6,y+13,x+j*6-4,y,x+j*6+6,y-3,x+j*6+6,y+5);
         }
       }
-      const x=round(289+recoil-strike*12);
+      const x=round(anchor+recoil-strike*12);
       const y=round(187+depth+(level===5?sin(t*2)*5-32*sin(rise*PI):0)+fall*(level===5?154:level===6?0:20));
-      boss.clearRect(0,0,400,225);
+      const link=before?.link?{part:before.link}:b.link;
+      SilentLiving.fortress(p,{...s,b:{...b,charge:chargeCount,link}},x,y,phase);
+      boss.clear();
       if(fall<1){
         on(boss,()=>{
-          boss.translate(x,y);
-          SilentLibraryBosses.draw(p,boss,level,{...b,t,cast,strike,fall,entry,ratio,phase,lite,kick:s.hit?s.kick:0});
+          boss.translate(192,232);
+          SilentLibraryBosses.draw(p,boss,level,{...b,t,cast,strike,fall,entry,ratio,phase,armor,charge:chargeCount,
+            pose:s.pose,impact,transition:event?.transition,still,lite,kick:s.hit?s.kick:0});
         });
-        SilentCinematics.show(p,c,s,boss,0,0);
+        SilentCinematics.show(p,c,s,boss,x-192*zoom,y-232*zoom,zoom);
       }
       if(level===7&&phase===3&&!kill)for(let i=0;i<6;i++){
         for(let j=0;j<8;j++)line(172+i*39+j*3,183+j*5,172+i*39+j*3+sin(j)*8,188+j*5,'#ff893e');

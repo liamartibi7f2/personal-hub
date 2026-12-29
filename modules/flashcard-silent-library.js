@@ -10,7 +10,7 @@ const SilentLibrary = (() => {
     {name:'Kình Ngư Bão Tố',count:15,pace:.66,seconds:10.2,intro:2900,place:'Cầu mây',story:'Đúng nhanh giảm 1 điện tích. Đúng thường tăng 1, sai hoặc gợi ý tăng 2. Đủ 5, trả lời trong 70% thời gian để phản sét.'},
     {name:'Bạch Lộc Nhật Kính',count:15,pace:.64,seconds:9.9,intro:3000,place:'Vườn nhật kính',story:'Sau 3 lượt, hai câu dùng chung 85% tổng thời gian. Đúng cả hai gây 300 sát thương, hoặc 150 nếu dùng gợi ý.'},
     {name:'Long Đế Thực Nhật',count:15,pace:.62,seconds:9.6,intro:4200,place:'Đỉnh thiên thành',story:'Phá giáp. Dưới 70% máu, phản lửa sau mỗi 3 lượt. Từ 35%, giải cặp câu liên kết. Đòn không gợi ý mạnh thêm 25%.'}
-  ].concat(SilentDeep.levels);
+  ].concat(SilentDeep.levels,typeof SilentHellMatch==='undefined'?[]:SilentHellMatch.levels);
   const norm = s => s.normalize('NFC').trim().replace(/\s+/gu,' ').toLowerCase();
   const glyphs = s => Array.from(s.normalize('NFC')).filter(x=>/\S/u.test(x));
   const clock = ms => {
@@ -129,10 +129,14 @@ const SilentLibrary = (() => {
     const storageKey='hub_fc_sl_v1:'+encodeURIComponent(owner)+':'+deck.id;
     let cleared=0;
     try{cleared=Math.min(levels.length,Math.max(0,parseInt(localStorage.getItem(storageKey),10)||0))}catch{}
-    let level=Math.min(cleared,levels.length-1),config,draw,count,frame,previous,lastPaint;
+    let level=Math.min(cleared,levels.length-1),config,draw,count,frame,previous,nextPaint=0;
     let state='ready',paused=false,elapsed=0,phaseEnd,remaining,duration,limit,startTime;
     let round,queue,retries,current,hearts,hp,total,attempts,correct,speed,hinted,event;
     let staticScene=false,match,reserved,introStart,introDuration,perfect;
+    const souls=SilentSouls.open(storageKey);
+    let film=null;
+    const createMatch=()=>level<12?encounter(level,total):SilentHellMatch.encounter(level,total,
+      Math.max(0,Math.min(6,cleared-12)),souls.data.stats,pool.filter(q=>souls.data.misses.includes(q.card.id)));
     const seenIntros=new Set();
     const liteMode=()=>document.body.classList.contains('perf-lite');
     const stillMode=()=>motion.matches||document.body.classList.contains('theme-optimized');
@@ -152,6 +156,11 @@ const SilentLibrary = (() => {
       <div class="fc-sl-frame">
         <canvas width="320" height="180" aria-label="Sân đấu trong thư viện"></canvas>
         <div class="fc-sl-title" data-el="title" hidden></div>
+        <div class="iv-gauge" hidden>
+          <div><b></b><span><i></i></span></div>
+          <button data-do="stance" data-iv="1" title="Thêm 14 ăn mòn, tăng 18% sát thương">↑ Mở ấn +14</button>
+          <button data-do="stance" data-iv="-1">↓ Trấn −24</button>
+        </div>
         <div class="fc-sl-hud">
           <div><b data-el="hearts"></b><small data-el="turn"></small><small data-el="energy" hidden></small></div>
           <strong data-el="clock"></strong>
@@ -210,6 +219,11 @@ const SilentLibrary = (() => {
       el('energy').hidden=state==='ready';
       el('energy').title=SilentEvolution.names[rank]+' · Đúng +1, nhanh hay phản đòn +2, sai −1';
       el('energy').textContent='Tinh lực · '+SilentEvolution.status(b,level);
+      if(level>=12){
+        el('energy').textContent=SilentHellMatch.forms[b.form]+' · ◆ '+b.earned+(b.shield?' · Khiên':'');
+        el('energy').title=SilentHellMatch.tips[b.form];
+        SilentSouls.hud(root,b);
+      }
       root.classList.toggle('fc-sl-awake',rank===5);
       root.dataset.form=rank;
       el('pair').hidden=level!==9&&!(level===11&&b.mode==='pair');
@@ -219,7 +233,7 @@ const SilentLibrary = (() => {
         el('pair').innerHTML=b.pair.map((value,i)=>'<div class="'+(b.target===i?'aim':'')+'"><span>'+
           (b.target===i?'▸ ':'')+names[i]+' '+value+'</span><b style="width:'+Math.min(100,value*100/(level===9?total/2:450))+'%"></b></div>').join('');
       }
-      el('boss').textContent=config.name;
+      el('boss').textContent=level<12?config.name:config.title.split(' · ')[0];
       el('hp').textContent=hp+' / '+total;
       for(const id of ['trail','bar'])el(id).style.transform='scaleX('+(total?hp/total:0)+')';
       el('clock').textContent=clock(remaining);
@@ -227,11 +241,13 @@ const SilentLibrary = (() => {
     function ready(index){
       cancelAnimationFrame(frame);
       state='ready'; level=index;config=levels[level];audio.prepare(level);
+      root.classList.toggle('fc-sl-hell',level>=12);
+      $('.iv-gauge').hidden=true;
       el('title').hidden=true;
       count=Math.min(pool.length,config.count);
       total=hp=count*(config.life||100);hearts=5;elapsed=0;event=null;
       remaining=duration=count*(config.seconds?1000*config.seconds:15000*config.pace);
-      match=encounter(level,total);
+      match=createMatch();
       stage.width=level<4?320:level<8?400:448;stage.height=stage.width*9/16;
       root.classList.toggle('fc-sl-deep',level>=8);root.classList.remove('fc-sl-awake');
       root.dataset.skill='';
@@ -243,8 +259,8 @@ const SilentLibrary = (() => {
       root.dataset.state=state;
       action('pause').disabled=true;
       hud();
-      const path=(start,title)=>`<details class="fc-sl-path" ${level>=start&&level<start+4||cleared<start+4?'open':''}><summary>${title} · ${Math.min(4,Math.max(0,cleared-start))}/4</summary>
-        <nav aria-label="${title}">${levels.slice(start,start+4).map((l,j)=>{
+      const path=(start,title,size=4)=>`<details class="fc-sl-path" ${level>=start&&level<start+size||start<12&&cleared<start+size?'open':''}><summary>${title} · ${Math.min(size,Math.max(0,cleared-start))}/${size}</summary>
+        <nav aria-label="${title}">${levels.slice(start,start+size).map((l,j)=>{
           const i=j+start;
           return `<button data-do="level" data-index="${i}" aria-pressed="${level===i}" ${i>cleared?'disabled':''}
             title="${l.name} · ${i>cleared?'Thắng cấp '+i+' để mở':i<cleared?'Đã vượt':'Đã mở'}">
@@ -254,7 +270,9 @@ const SilentLibrary = (() => {
       panel.innerHTML=`<div class="fc-sl-intro"><div><p>${config.story}</p>
           <small>${count} từ · ${total} HP · ${Math.round(100*config.pace)}% thời gian · 5 tim · Đánh bằng Enter</small></div>
           <button data-do="start" class="fc-sl-primary">Vào trận →</button></div>
-        ${path(0,'I · Thư viện cổ')}${path(4,'II · Pháo đài đón bình minh')}${path(8,'III · Vực Thẳm Ký Ức')}
+        ${level>=12?'<small class="iv-tip">↑ Mở ấn +18% sát thương · ↓ Trấn −24 ăn mòn · Đạt 75–99 và 3 Tỉnh, bấm ↓ rồi đúng nhanh để làm chủ. 100 sẽ mất kiểm soát.</small>':''}
+        ${path(0,'I · Thư viện cổ')}${path(4,'II · Pháo đài đón bình minh')}${path(8,'III · Vực Thẳm Ký Ức')}${path(12,'IV · Đọa Giới',6)}
+        ${level>=12?'<div data-el="forge">'+souls.menu(cleared)+'</div>':''}
         <p class="fc-sl-tips">Đúng nhanh 150 · Đúng 100 · Có gợi ý 50 · Esc tạm dừng</p>`;
       panel.querySelectorAll('nav canvas').forEach((canvas,i)=>SilentLibraryArt.portrait(canvas,i,i>cleared));
       if(pool.length<8){
@@ -266,7 +284,27 @@ const SilentLibrary = (() => {
       (action('start')||panel.querySelector('button')).focus({preventScroll:true});
       animate();
     }
+    function movie(id,after){
+      cancelAnimationFrame(frame);audio.clear();action('pause').disabled=false;
+      film={id,after,start:elapsed,row:-1};
+      state=root.dataset.state='film';$('.iv-gauge').hidden=el('title').hidden=true;
+      panel.innerHTML='<div class="iv-film"><div><small data-el="speaker"></small><p data-el="line" aria-live="polite"></p></div><button data-do="skip">Bỏ qua ↵</button></div>';
+      action('skip').focus({preventScroll:true});animate();
+    }
+    function endFilm(){
+      if(!film||paused)return;
+      const {id,after}=film;film=null;audio.clear();souls.mark(id);after();
+    }
+    function stance(value){
+      if(level<12||paused||!['ask','hit'].includes(state))return;
+      interruptHit();
+      if(state!=='ask')return;
+      match.stance(value);hud();staticScene=false;
+      $('.fc-sl-controls input').focus({preventScroll:true});
+    }
     function begin(){
+      if(level===12&&!souls.data.seen[0])return movie(0,begin);
+      if(level===17&&!souls.data.seen[2])return movie(2,begin);
       const now=Date.now();
       const due=pool.filter(q=>q.card.nextReviewDate<=now);
       const later=pool.filter(q=>q.card.nextReviewDate>now);
@@ -275,7 +313,7 @@ const SilentLibrary = (() => {
       hp=total;hearts=5;remaining=duration;
       correct=attempts=speed=elapsed=0;event=null;
       action('pause').disabled=false;
-      match=encounter(level,total);reserved=null;
+      match=createMatch();reserved=null;
       root.dataset.skill='';
       perfect=true;
       introDuration=seenIntros.has(level)?750:audio.tracks[level]*1000;
@@ -283,7 +321,7 @@ const SilentLibrary = (() => {
       seenIntros.add(level);
       if(!stillMode()){
         state='intro';root.dataset.state=state;introStart=elapsed;audio.intro(introDuration);
-        panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương ${level<4?'I':level<8?'II':'III'} · ${config.place||'Thư viện cổ'}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
+        panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương ${level<4?'I':level<8?'II':level<12?'III':'IV'} · ${config.place||'Thư viện cổ'}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
         el('title').innerHTML=`<small>✦　CẤP ${level+1}　✦</small><b>${config.name}</b><span>${config.title||SilentCinematics.titles[level]}</span>`;
         el('title').hidden=false;
         action('skip').focus({preventScroll:true});
@@ -338,8 +376,8 @@ const SilentLibrary = (() => {
         }else limit=b.link.left;
       }
       root.dataset.skill=b.counter?'counter':b.link?'link':'normal';
-      b.warn=level<4 && (attempts+1)%3===2;
-      el('questionNo').textContent='Cấp '+(level+1)+'  ·  '+(b.warn?'Đang niệm chú · Đúng nhanh để phản đòn':match.describe());
+      if(level<12)b.warn=level<4 && (attempts+1)%3===2;
+      el('questionNo').textContent='Cấp '+(level+1)+'  ·  '+(b.warn&&level<12?'Đang niệm chú · Đúng nhanh để phản đòn':match.describe());
       const gap=document.createElement('mark');gap.textContent='___';
       const q=(b.echo||b.key)&&question(current.card,current)||current;
       el('sentence').replaceChildren(q.parts[0],gap,q.parts[1]);
@@ -373,18 +411,26 @@ const SilentLibrary = (() => {
       }
       const lostCombo=match.battle.combo;
       if(!ok)perfect=false;
+      // Keep the visual pose until the strike lands, even though combat resolves now.
+      const {armor,charge,phase,chains,beat,broken,echo}=match.battle;
+      const before={armor,charge,phase,chains,beat,broken,echo,link:link?.part,
+        echoSlot:echo?match.battle.words.lastIndexOf(current.term):-1};
+      if(level>=12)match.battle.hearts=hearts;
       event=match.resolve(base,hinted,current.term,hp,total,timeout,current,limit-spent);
+      event.before=before;
       event.at=elapsed;event.letters=current.letters.slice(0,40);event.previousRatio=hp/total;
       const {damage}=event;
       event.lostCombo=lostCombo;
       Object.assign(event,match.spell?match.spell(event,ok&&damage>=hp,perfect):SilentSkills.choose(level,event,match.battle.combo,attempts+1,ok&&damage>=hp,perfect));
-      SilentEvolution.advance(match.battle,event);
+      if(level<12)SilentEvolution.advance(match.battle,event);
       if(event.judgement)event.name+=' · Phán Quyết Thiên Giới';
       attempts++;
       input.readOnly=action('hint').disabled=action('submit').disabled=true;
       if(ok){
         hp=Math.max(0,hp-damage);correct++;speed+=spent;
+        if(event.heal)hearts=Math.min(5,hearts+1);
         if(event.backlash)hearts--;
+        if(level>=12)souls.record(match.battle,null,!hp,perfect&&hearts===5);
         const morph=level>=8&&event.transition&&!stillMode()&&hp&&hearts;
         const label=event.name+(event.break?' · Vỡ giáp!':event.paired?' · Liên kết hoàn tất!':'');
         // Reveal the next prompt immediately. First input may cut the recovery short.
@@ -394,25 +440,26 @@ const SilentLibrary = (() => {
           cleared=level+1;
           try{localStorage.setItem(storageKey,String(cleared))}catch{}
         }
-        const warning=level>=8?(event.backlash?' · Sóng đánh −1 tim':event.scene?' · '+event.scene:''):match.battle.charge>=5?' · Sắp có sét!':event.transition===2?' · Nhật thực':match.battle.lastBreath?' · Sắp phun lửa!':event.transition===3?' · Lộ lõi mặt trời':'';
+        const warning=level>=12?(event.chained?' · Cần đúng không gợi ý':event.master?' · Làm chủ +30%':event.frenzy?' · Bóng chiếm quyền'+(event.backlash?' −1 ♥':''):event.guarded?' · Khiên':event.heal?' · +1 ♥':event.scene?' · '+event.scene:''):level>=8?(event.backlash?' · Sóng đánh −1 tim':event.scene?' · '+event.scene:''):match.battle.charge>=5?' · Sắp có sét!':event.transition===2?' · Nhật thực':match.battle.lastBreath?' · Sắp phun lửa!':event.transition===3?' · Lộ lõi mặt trời':'';
         const evolution=event.ascend&&hp?' · '+SilentEvolution.names[event.rank]:'';
         el('message').textContent=label+(damage?'  −'+damage+' HP':'')+warning+evolution;
         state=!hp?'win':!hearts?'miss':morph?'morph':'hit';
-        const recovery=morph?(level===11?3400:2450):!hearts?2000:
+        const recovery=morph?(level===11||level===17?3400:2450):!hearts?2000:
           Math.max(event.transition?1050:510,stillMode()?0:SilentEvolution.duration(event));
         phaseEnd=elapsed+(hp?recovery:(stillMode()?300:config.end||SilentCinematics.defeatMs[level]));
         if(morph||!hp&&level>=8&&!stillMode()){
           event.sceneMs=phaseEnd-elapsed;
           action('scene').hidden=false;
-          el('questionNo').textContent=morph?'Biến hình · '+event.scene:level===11?'Vĩnh Hằng Thánh Thư':'Kết liễu';
+          el('questionNo').textContent=morph?'Biến hình · '+event.scene:level===17?'Táng Thế Ma Pháp':level===11?'Vĩnh Hằng Thánh Thư':'Kết liễu';
           el('seconds').textContent='';
         }
       }else{
-        hearts--;
+        if(!event.guarded)hearts--;
+        if(level>=12)souls.record(match.battle,current.card.id,false,false);
         missed.set(current.card.id,current);pending.add(current.card.id);
         if(level>=8)queue=queue.filter(q=>q.card!==current.card);
         retries.push({q:current,after:attempts+3});
-        el('message').textContent=(timeout?'Hết giờ! ':'Chưa đúng. ')+'Đáp án là '+current.term;
+        el('message').textContent=(timeout?'Hết giờ! ':'Chưa đúng. ')+'Đáp án là '+current.term+(event.guarded?' · Khiên đỡ đòn':'');
         state='miss';phaseEnd=elapsed+2000;
       }
       root.dataset.state=state;hud();staticScene=false;
@@ -423,6 +470,10 @@ const SilentLibrary = (() => {
       audio.clear();
       state='result';root.dataset.state=state;
       action('pause').disabled=true;save();
+      if(won&&(level===14||level===17)){
+        const id=level===14?1:3;
+        if(!souls.data.seen[id])return movie(id,()=>summary(true));
+      }
       if(won && (level===7||level===11)){
         state='dawn';root.dataset.state=state;
         panel.innerHTML=level===11?
@@ -434,9 +485,11 @@ const SilentLibrary = (() => {
     }
     function summary(won){
       state='result';root.dataset.state=state;
+      $('.iv-gauge').hidden=true;
       const advance=won && level+1<levels.length;
       panel.innerHTML=`<div class="fc-sl-result"><div>
-        <h2>${won?(level===11?'Vực thẳm đã được giải phóng!':level===3?'Thư viện đã được giải cứu!':level===7?'Pháo đài đã được giải phóng!':advance?'Chiến thắng!':'Pháo đài đã được giải phóng!'):(hearts?'Hết giờ trận':'Đã hết tim')}</h2>
+        <h2>${won?(level===17?'Bán Thần · Đã định vị nhân giới':level===11?'Vực thẳm đã được giải phóng!':level===3?'Thư viện đã được giải cứu!':level===7?'Pháo đài đã được giải phóng!':advance?'Chiến thắng!':'Pháo đài đã được giải phóng!'):(hearts?'Hết giờ trận':'Đã hết tim')}</h2>
+        ${level>=12?'<p>◆ +'+match.battle.earned+' mảnh'+(won?' · '+SilentHellMatch.skills[level-11]:'')+'</p>':''}
         <p>${attempts?Math.round(correct/attempts*100):0}% chính xác (${correct}/${attempts}) · ${correct?(speed/correct/1000).toFixed(1)+' giây/câu đúng':'Chưa có câu đúng'}</p>
         </div><div class="fc-sl-buttons"><button data-do="retry">Đấu lại</button>
         <button class="fc-sl-primary" data-do="${advance?'advance':'levels'}">${advance?'Cấp '+(level+2)+' →':'Chọn cấp'}</button></div></div>
@@ -447,17 +500,23 @@ const SilentLibrary = (() => {
         item.append(b,'  '+(q.card.vietnamese||''));$('ul').append(item);
       }
       hud();paint(true);
+      if(level===17&&won)draw(30100,1,0,null,true,true,{film:3});
       action(advance?'advance':'retry').focus({preventScroll:true});
     }
     function timer(){
       const fraction=Math.max(0,1-(elapsed-startTime)/limit);
-      el('seconds').textContent=(fraction*limit/1000).toFixed(1)+' s';
+      const seconds=el('seconds'),label=(fraction*limit/1000).toFixed(1)+' s';
+      if(seconds.textContent!==label)seconds.textContent=label;
       el('timer').style.transform='scaleX('+fraction+')';
       el('timer').classList.toggle('urgent',fraction<.25);
     }
     function tick(now){
       const delta=Math.max(0,now-previous);previous=now;
       elapsed+=delta;
+      if(film){
+        if(elapsed-film.start>=SilentHellStory.length(film.id))endFilm();
+        return;
+      }
       if(state==='ready'||state==='result'||state==='dawn')return;
       if(state==='intro'){
         if(stillMode()||elapsed-introStart>=introDuration)play();
@@ -477,11 +536,24 @@ const SilentLibrary = (() => {
       state='ask';root.dataset.state=state;
       startTime=elapsed;staticScene=false;
     }
-    function paint(force){
+    function paint(force,stamp=performance.now()){
       const lite=document.body.classList.contains('perf-lite')||document.body.classList.contains('theme-optimized');
       const still=motion.matches||document.body.classList.contains('theme-optimized');
-      if(!force && elapsed-lastPaint<(lite?60:25))return;
-      lastPaint=elapsed;
+      // Follow rAF timestamps. Carry fractional frame time through refresh jitter,
+      // but never replay missed frames or let rendering advance the game clock.
+      const step=1000/(lite?30:60);
+      if(!force&&stamp+1<nextPaint)return;
+      nextPaint=force||stamp-nextPaint>=step?stamp+step:nextPaint+step;
+      if(film){
+        const ms=elapsed-film.start;
+        const cue=SilentHellStory.cue(film.id,ms);
+        if(film.row!==cue){
+          film.row=cue;el('speaker').textContent=cue[1];el('line').textContent=cue[2];
+          if(cue[3])audio.scene(cue[3]);
+        }else if(still&&!force)return;
+        draw(still?cue[0]:ms,1,0,null,still,lite,{film:film.id});
+        return;
+      }
       if(state==='ask')timer();
       if(el('clock').textContent!==clock(remaining))el('clock').textContent=clock(remaining);
       const entry=state==='intro'?Math.min(1,(elapsed-introStart)/introDuration):1;
@@ -494,16 +566,18 @@ const SilentLibrary = (() => {
       }
       if(still && staticScene && !force)return;
       draw(elapsed,total?hp/total:1,state==='ask'?(elapsed-startTime)/limit:0,event,still,lite,
-        {...match.battle,hearts,entry,morph:state==='morph',typed:$('.fc-sl-controls input')?.value.length||0,asking:state==='ask',
+        {...match.battle,hearts,entry,
+         echoSlot:match.battle.echo&&current?match.battle.words.lastIndexOf(current.term):-1,
+         freezeAt:state==='ask'?(startTime+limit*.74)/1000:null,morph:state==='morph',typed:$('.fc-sl-controls input')?.value.length||0,asking:state==='ask',
          lost:state==='result'&&hp>0});
       staticScene=still;
     }
-    function loop(){
+    function loop(stamp){
       if(paused||state==='result'||state==='dawn'||state==='closed')return;
-      const wasIntro=state==='intro';
+      const wasFilm=film,wasIntro=state==='intro';
       tick(performance.now());
-      if(state==='result'||state==='dawn'||(wasIntro&&state==='ask'))return;
-      paint(false);frame=requestAnimationFrame(loop);
+      if(wasFilm!==film||state==='result'||state==='dawn'||(wasIntro&&state==='ask'))return;
+      paint(false,stamp);frame=requestAnimationFrame(loop);
     }
     function animate(){
       cancelAnimationFrame(frame);
@@ -513,7 +587,7 @@ const SilentLibrary = (() => {
     function pause(){
       if(paused||state==='result'||state==='ready'||state==='dawn')return;
       tick(performance.now());
-      if(state==='result'||state==='dawn')return;
+      if(state==='result'||state==='dawn'||state==='ready')return;
       paused=true;audio.pause();cancelAnimationFrame(frame);cover.hidden=false;
       panel.inert=$('header').inert=true;action('resume').focus();
     }
@@ -554,7 +628,10 @@ const SilentLibrary = (() => {
         case 'exit': hooks.exit();break;
         case 'level': if(+btn.dataset.index<=cleared){ready(+btn.dataset.index);audio.ui()}break;
         case 'start': case 'retry': begin();break;
-        case 'skip': if(state==='intro')play();break;
+        case 'skip': if(film)endFilm();else if(state==='intro')play();break;
+        case 'film': movie(+btn.dataset.iv,()=>ready(level));break;
+        case 'stance': stance(+btn.dataset.iv);break;
+        case 'upgrade': souls.buy(+btn.dataset.iv);el('forge').innerHTML=souls.menu(cleared);audio.ui();break;
         case 'summary': summary(true);break;
         case 'scene': skipScene();break;
         case 'advance': ready(level+1);break;
@@ -566,6 +643,10 @@ const SilentLibrary = (() => {
     },opts);
     root.addEventListener('keydown',e=>{
       if(mixer.open||e.isComposing||e.keyCode===229)return;
+      if(!paused&&film&&e.key==='Enter'){e.preventDefault();if(!e.repeat)endFilm();return}
+      if(!paused&&level>=12&&e.target.matches('input')&&['ArrowUp','ArrowDown'].includes(e.key)){
+        e.preventDefault();if(!e.repeat)stance(e.key==='ArrowUp'?1:-1);return;
+      }
       if(!paused&&level>=8){
         if(e.key==='Enter'&&(state==='win'||state==='morph')){
           e.preventDefault();if(!e.repeat)skipScene();return;

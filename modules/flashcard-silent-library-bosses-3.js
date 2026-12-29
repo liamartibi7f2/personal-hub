@@ -24,11 +24,20 @@ const SilentBeasts=(()=>{
       p.box(x+2,y+1,2,2,pal[3]);
     }
   }
-  function eye(p,x,y,r,col,t,angry=0){
-    const h=max(2,round(r*(.63+.16*angry)*(t%5>4.89?.23:1)));
+  function eye(p,x,y,r,col,t,angry=0,open=1){
+    const h=max(1,round(r*(.63+.16*angry)*open*(t%5>4.89?.23:1)));
+    const gaze=round(r*(.08*sin(t*1.7)-.1-.06*angry));
     p.oval(x,y,r+3,h+3,night);p.oval(x,y,r+1,h+1,gold);p.oval(x,y,r,h,night);
-    p.oval(x-1,y,round(r*.63),h,col);
-    p.oval(x-2,y,max(1,round(r*.22)),h,night);p.box(x-3,y-h+1,3,2,white);
+    if(h<2){p.line(x-r,y,x+r,y,gold);return}
+    p.oval(x+gaze,y,round(r*.63),h,col);
+    if(r>=10){
+      for(let i=0;i<16;i++){
+        const a=i*PI/8+t*.4;
+        p.line(x+gaze+cos(a)*r*.38,y+sin(a)*h*.62,x+gaze+cos(a)*r*.58,y+sin(a)*h*.91,i%2?amber:lemon);
+      }
+    }
+    p.oval(x+gaze,y,max(1,round(r*(.21-.09*angry))),h,night);
+    p.box(x+gaze-2,y-h+1,3,2,white);
     if(r>=10)p.star(x+r*.4,y-h*.5,2,white);
   }
   function spire(p,x,y,r,color){
@@ -40,6 +49,7 @@ const SilentBeasts=(()=>{
   function nautilus(p,c,s){
     const {t,cast,strike,b}=s,{poly,box,line,oval,gem,ring,star}=p;
     const reach=14*strike+7*cast;
+    const {pose}=s;
     function arm(i,front){
       const arr=[];
       for(let j=0;j<=47;j++){
@@ -84,11 +94,39 @@ const SilentBeasts=(()=>{
       ring(24,-9,74,69,gold);
       for(let i=0;i<15;i++)gem(24+cos(i*.419)*74,-9+sin(i*.419)*69,3,i%3?aqua:gold);
     });
-    for(let j=0;j<8;j++)star(24+cos(t+j*PI/4)*42,-9+sin(t+j*PI/4)*40,1,gold);
+    // The archive has two counter-rotating tracks. Runes mark past successes
+    // without exposing the answer while a recall is pending.
+    const words=b.words||[],recall=b.echo||s.event?.before?.echo&&s.impact<.65;
+    const slot=s.event?.before?.echo&&s.impact<.65?s.event.before.echoSlot:b.echoSlot;
+    for(let j=0;j<8;j++){
+      const a=t*.76+j*PI/4;
+      star(24+cos(a)*42,-9+sin(a)*40,2,gold);
+      const u=24+cos(a-t*1.35)*55,v=-9+sin(a-t*1.35)*51;
+      if(j<words.length){
+        const active=recall&&j===(slot??max(0,words.length-3))%8;
+        oval(u,v,8,8,night);ring(u,v,7,7,active?white:gold);
+        const word=words[words.length-1-(words.length-1-j)%8];
+        p.text('ΔΨΩΣ◇✦'[word.charCodeAt(0)%6],u,v+4,active?pink:aqua,10);
+        if(active)ring(u,v,11+round(sin(t*6)*3),11,pink);
+      }else gem(u,v,2,amber);
+    }
+    if(s.death>.1){
+      const spread=SilentLiving.ease((s.death-.1)/.48);
+      for(let i=0;i<9;i++){
+        const a=i*.696+t*.42,r=24+spread*62;
+        const x=24+cos(a)*r,y=-9+sin(a)*r*.8;
+        p.book(x,y,5);star(x,y-8,2,aqua);
+      }
+    }
+    if(recall)for(let j=0;j<2;j++){
+      const r=round(22+((t*32+j*19)%38));
+      ring(24,-9,r,r-2,'#a9ffefbc');
+    }
     if(!s.lite)p.glow(24,-9,34,aqua,.55);
     gem(24,-9,12,aqua);star(24,-10,4,white);
     for(let i=0;i<b.chains;i++)line(22,-5,25+i*14,54-i*5,night,2);
     for(let i=0;i<6;i+=2)arm(i,true);
+    c.save();c.translate(round(pose.recoil*8-cast*3),round(pose.breath*3));
     // Armoured cephalopod head, golden antlers and folded beak.
     poly(night,-94,11,-80,-22,-48,-43,-9,-26,6,15,-19,47,-65,53,-84,39);
     poly(shell[2],-90,10,-77,-21,-46,-39,-14,-23,1,11,-21,39,-61,48,-80,37);
@@ -106,20 +144,22 @@ const SilentBeasts=(()=>{
     poly(night,-85,20,-110,30,-98,55,-87,44,-58,35);
     poly(amber,-84,22,-106,31,-99,47,-92,36,-65,33);line(-106,30,-82,22,lemon,2);
     poly(gold,-97,8,-70,-15,-45,-17,-68,-8,-85,17);
-    eye(p,-69,10,15,b.echo?pink:aqua,t,cast);
-    gem(-47,-12,6,gold);line(-67,30,-47,26,gold,2);
+    eye(p,-69,10,15,recall?pink:aqua,t,pose.alert,pose.open);
+    gem(-47,-12,6,gold);line(-67,30,-47,26,gold,2);c.restore();
   }
   function dragon(p,c,s,id,x,y){
     const {t,phase,strike}=s,{poly,line,oval,gem}=p;
     const rage=phase===2, pal=id?moon:pearl,light=id?aqua:lemon;
-    const wave=t*(rage?3:1.85)+id*PI;
+    const focus=s.b.target===id;
+    const wave=t*(rage?3:id?1.67:2.1)+id*PI;
+    const flinch=s.event?.target===id?s.pose.recoil:0;
     const body=[];
     for(let j=0;j<=82;j++){
       const f=j/82;
       body.push([j*2.15,6+sin(f*7.3+wave)*(rage?26:17)+sin(f*4)*6,2+15*(1-f*f)]);
     }
     p.on(c,()=>{
-      c.translate(round(x-17*strike),round(y));
+      c.translate(round(x-17*strike+flinch*11),round(y+flinch*5));
       const [u,v]=body[82];
       for(const d of [-1,1]){
         poly(night,u-5,v,u+15,v+23*d,u+3,v+6*d,u-16,v+16*d);
@@ -141,6 +181,12 @@ const SilentBeasts=(()=>{
         }
       }
       spine(p,body,pal,true);
+      for(let i=3;i<74;i+=5){
+        const [m,n,r]=body[i],glint=sin(wave*2-i*.23);
+        const accent=rage&&i%2?(id?gold:aqua):light;
+        line(m-2,n-r*.6,m+5,n-r*.16,accent,2);
+        if(glint>.8)p.star(m,n-r*.58,2,white);
+      }
       c.translate(-4,round(body[0][1]));
       for(let j=0;j<4;j++){
         const a=6+j*5,d=-17-j*5;
@@ -163,7 +209,11 @@ const SilentBeasts=(()=>{
         line(3+j*6,-12-j*3,24+j*7,-21-j*3,pal[2],2);
         line(3+j*6,-13-j*3,24+j*7,-22-j*3,light);
       }
-      eye(p,-13,-4,6,rage?'#ff4055':id?pink:gold,t);
+      eye(p,-13,-4,6,rage?'#ff4055':id?pink:gold,t,focus?.9:.16,s.pose.open);
+      if(focus&&!rage){
+        for(const d of [-1,1])line(-47,0,-54,d*6,light,2);
+        p.star(-53,0,2,white);
+      }
       gem(3,-14,4,light);
       for(let j=0;j<2;j++){
         const pts=Array.from({length:32},(_,i)=>[-40-i*.8,6+j*5+i*.68+sin(wave+i*.2)*i*.5,1]);
@@ -172,11 +222,23 @@ const SilentBeasts=(()=>{
     });
   }
   function twins(p,c,s){
+    if(s.b.storm&&s.phase===1){
+      for(let i=0;i<5;i++){
+        const r=23+i*14;
+        p.ring(18+sin(s.t*4+i)*9,-10+i*6,r,5+i,i%2?gold:aqua);
+        p.star(18+r*cos(s.t*5+i),-10+i*6+sin(s.t*5+i)*(5+i),2,white);
+      }
+    }
     for(let id=0;id<2;id++){
       const health=s.kill&&s.event?.previousPair?s.event.previousPair:s.b.pair;
       if(!health[id]&&s.phase!==1)continue;
       const w=s.t*(s.phase===1?.94:1.64)+id*PI;
-      const x=-55+sin(w)*23,y=s.phase===2?-5:((id?1:-1)*34+sin(w*2)*6);
+      const pause=s.shift&&s.shift<.405?sin(s.shift/.405*PI):0;
+      const glide=id?sin(w):Math.tanh(1.7*sin(w));
+      const x=-55+glide*21-(id===s.b.target?6:0);
+      const y=s.phase===2?-5:((id?1:-1)*(34-pause*8)+sin(w*2)*5);
+      c.save();
+      if(s.shift&&s.shift<.405&&!health[id])c.globalAlpha=1-pause*.84;
       if(s.phase===2){
         const fire=id?gold:aqua;
         for(let k=0;k<2;k++){
@@ -188,18 +250,21 @@ const SilentBeasts=(()=>{
         }
         if(!s.lite)p.glow(7,0,92,fire,.42);
       }
-      dragon(p,c,s,id,x,y);
+      dragon(p,c,s,id,x,y);c.restore();
     }
   }
   function conductor(p,c,s){
     const {box,line,oval,poly,gem,ring,star}=p,{phase,t,strike,cast,b}=s;
     const fury=phase===2,neon=fury?'#ff699f':pink,cold=fury?gold:aqua;
-    const w=t*(fury?2.55:1.6);
+    const beat=b.order?.[b.beat]??b.beat??0;
+    const w=t*(fury?-2.55:1.6);
+    const gesture=sin(w*2)*(.45+beat*.27)+cast*.7;
+    const fan=s.shift?SilentLiving.ease((s.shift-.41)/.42):1;
     if(!s.lite)p.glow(0,-14,120,plum,.62);
     if(fury){
       // The broken halo unfolds into two fans of organ pipes.
       for(const side of [-1,1])for(let i=0;i<9;i++){
-        const x=(67+i*6)*side,y=-91+i*7+round(sin(w+i)*6),z=side*(28+i*6);
+        const x=(49+(18+i*6)*fan)*side,y=(-91+i*7+round(sin(w+i)*6))*fan,z=side*(28+i*6);
         poly(night,z,43,x-6,y,x,y-9,x+6,y,z+side*12,53);
         poly('#9e2857',z,42,x-4,y,x,y-7,x+4,y,z+side*8,53);
         line(x,y,z,37,gold,2);gem(x,y+1,4,i%2?neon:lemon);
@@ -228,17 +293,22 @@ const SilentBeasts=(()=>{
     for(const side of [-1,1]){
       for(let j=0;j<3;j++){
         const a=side*21,k=side*(51+j*8),h=-7+j*19+sin(w+j)*9;
-        const u=side*(81+j*9+strike*17),v=-34+j*33+cos(w+j)*12-cast*11;
+        const u=side*(81+j*9+strike*17+gesture*4),v=-34+j*33+cos(w+j)*9-cast*8-gesture*(j===beat?16:4);
         for(const [x,y,m,n] of [[a,j*6,k,h],[k,h,u,v]]){
           line(x-3,y-3,m-3,n-3,night,8);line(x-2,y-2,m-2,n-2,plum,6);
           line(x-1,y-2,m-1,n-2,lemon,2);line(x,y+1,m,n+1,neon);
         }
         gem(k,h,5,cold);gem(u,v,4,gold);
         for(let i=0;i<4;i++){
-          line(u,v,u+i*3*side,v-7,white,2);line(u+i*3*side,v-7,u+(i*4-2)*side,v-15+i*2,neon,2);
+          const tip=v-14+i*2+sin(w*3+i+j)*4+gesture*3;
+          line(u,v,u+i*3*side,v-7,white,2);
+          line(u+i*3*side,v-7,u+(i*4-2)*side,tip,neon,2);
+          if(j===beat)box(u+(i*4-2)*side,tip,2,2,white);
         }
         if(j===1){
-          line(u,v,u-17*side,v-36,lemon,2);star(u-17*side,v-36,4,cold);
+          const tip=u-side*(18+gesture*12),high=v-(fury?20:36)+gesture*5;
+          line(u,v,tip,high,lemon,2);star(tip,high,j===beat?5:3,cold);
+          if(fury)line(tip+side*4,high-4,tip+side*13,high-14,neon,2);
         }
       }
     }
@@ -252,18 +322,23 @@ const SilentBeasts=(()=>{
       poly('#211544',x-10,y,x-8,-40,x,-59+abs(j)*5,x+8,-40,x+9,y);
       poly('#432073',x-7,y,x-6,-37,x,-52+abs(j)*5,x+6,-37,x+7,y);
       line(x,-57+abs(j)*5,x-8,-37,cold);line(x,-57+abs(j)*5,x+8,-37,neon);
-      gem(x,-33,3,j%2?neon:cold);
+      const active=(j+4)%3===beat;
+      const bend=active?sin(w*8+j)*4:0;
+      line(x,-50+abs(j)*5,x+bend,-34,active?white:plum);
+      line(x+bend,-34,x,-16,active?white:plum);
+      gem(x+bend,-33,active?5:3,active?white:neon);
     }
     for(let i=-7;i<=7;i++){
       const x=i*9,y=-7+round(9*cos(i*.43))+pulse;
       oval(x,y,8,6,navy);oval(x,y,7,4,neon);box(x-4,y-1,7,2,white);
       if(i%2===0)line(x,y+4,x,y+15,cold);
     }
+    c.save();c.translate(round(gesture*2+s.pose.recoil*5),round(s.pose.breath*2));
     oval(0,-15,20,24,night);
     poly('#bd91bb',-14,-20,-9,-35,7,-35,15,-23,11,-12,7,-9,6,1,-6,1,-8,-8,-13,-10);
     poly(lemon,-13,-21,-7,-32,5,-33,6,-23,1,-18,-4,-9,-10,-11);
     for(const side of [-1,1]){
-      oval(6*side,-16,5,6,night);star(6*side,-16,2,neon);
+      oval(6*side,-16,5,6,night);star(6*side,-16,beat+1,neon);
       for(let k=0;k<5;k++){
         const x=side*(23-k*3),y=4+7*k;
         line(0,y,x,y-5,night,4);line(x,y-5,x*.6,y+4,night,4);
@@ -278,6 +353,7 @@ const SilentBeasts=(()=>{
     spire(p,0,-34,8,gold);gem(0,-32,5,cold);
     line(0,0,0,45,lemon,2);gem(0,15,round(9+sin(w*3)*2),neon);
     if(!s.lite)p.glow(0,14,24,neon,.82);
+    c.restore();
     for(let i=0;i<3;i++){
       const x=(i-1)*26,y=54+sin(w+i)*4;
       ring(x,y,9,9,i===b.beat?white:plum);p.text(['♩','♪','♫'][i],x,y+5,i===b.beat?cold:neon,14);
@@ -320,6 +396,14 @@ const SilentBeasts=(()=>{
       line(-128,41,-98,51,lemon);
     });
     for(let j=0;j<6;j++)eye(p,-103+j*19,-9-11*sin(j*.6),j===2?9:5,gold,t,cast);
+    // The bound eye stays in the armoured whale until its chains come off.
+    const close=s.shift?SilentLiving.ease(s.shift/.32):0;
+    for(let i=0;i<16;i++){
+      const a=i*PI/8+t*.44;
+      gem(32+cos(a)*33,-2+sin(a)*27,i%2?2:3,i%3?gold:aqua);
+    }
+    eye(p,32,-2,26,gold,t,s.pose.alert,s.pose.open*(1-close));
+    if(close)for(const d of [-1,1])hand(p,32+d*(69-close*55),12-close*17,d,t,close);
     for(let i=0;i<3-b.chains;i++){
       for(let j=0;j<14;j++){
         const x=-69+56*i+j*3,y=-44+j*7+sin(t+j*.3)*4;
@@ -332,13 +416,15 @@ const SilentBeasts=(()=>{
     for(let j=0;j<5;j++)line(-3+j*6,22,20+j*10,y-16+sin(j)*5,j===0?gold:'#968bdd',2);
     star(-85,24,round(3+cast*6),aqua);
   }
-  function hand(p,x,y,side,t){
+  function hand(p,x,y,side,t,grip=0){
     const {poly,line,gem}=p;
     poly(night,x-17,y-4,x+18,y-3,x+11,y+17,x+18*side,y+34,x-8*side,y+33,x-16,y+13);
     for(let i=0;i<5;i++){
-      const u=x+(i-2)*7,v=y-13-10*cos(i-2),k=u+(i-2)*4+sin(t+i)*4;
-      line(u-3,y,k-3,v,night,7);line(k-3,v,k-side*6,v-11,night,7);
-      line(u-2,y,k-2,v,violet,4);line(k-2,v,k-side*6,v-10,gold,2);
+      const u=x+(i-2)*7,v=y-13-10*cos(i-2)+grip*12+sin(t*2+i)*3;
+      const k=u+(i-2)*4+sin(t+i)*4-side*grip*9;
+      const tip=v-11+grip*16;
+      line(u-3,y,k-3,v,night,7);line(k-3,v,k-side*6,tip,night,7);
+      line(u-2,y,k-2,v,violet,4);line(k-2,v,k-side*6,tip+1,gold,2);
       gem(u,v+6,2,pink);
     }
     eye(p,x,y+6,7,gold,t);
@@ -349,16 +435,23 @@ const SilentBeasts=(()=>{
     for(let i=0;i<18;i++)gem(73*cos(i*PI/9+t*.3),-26+73*sin(i*PI/9+t*.3),4,i%2?lemon:pink);
     for(const d of [-1,1]){
       const col=d===-1?lemon:'#ae8aec',shadow=d===-1?'#c47356':'#342967';
-      for(let i=5;i>=0;i--){
-        const a=-.91+i*.336+sin(t*2+i*.43)*.14;
-        const len=125-i*4+9*cos(i*3);
-        for(let j=0;j<7;j++){
-          const f=a+j*.065,x=d*(12+cos(f)*(len-j*6)),y=-26+i*6+sin(f)*(len*.72-j*3);
-          const u=d*(25+j*2),v=-27+i*8+j;
-          poly(night,d*8,-21+i*6,x,y,x-d*21,y+16,u,v+9);
-          poly(shadow,d*10,-21+i*6,x-d*3,y+2,x-d*22,y+14,u,v+8);
+      // Three pairs unfurl from the shoulder. Primaries lag the leading edge.
+      for(let i=2;i>=0;i--){
+        const open=s.shift?SilentLiving.ease((s.shift-.41-i*.065)/.33):1;
+        const a=-.93+i*.72+sin(t*2+i*.63)*.15-(1-open)*.7;
+        const len=(132-i*9+s.pose.alert*5-s.pose.recoil*18)*(.38+.62*open);
+        for(let j=0;j<10;j++){
+          const f=a+j*.057+sin(t*3-j*.32)*.032;
+          const x=d*(12+cos(f)*(len-j*4)),y=-19+i*11+sin(f)*(len*.69-j*3);
+          const u=d*(19+j*2),v=-24+i*12+j;
+          poly(night,d*8,-21+i*11,x,y,x-d*21,y+16,u,v+9);
+          poly(shadow,d*10,-21+i*11,x-d*3,y+2,x-d*22,y+14,u,v+8);
           poly(col,u,v,x-d*5,y+3,x-d*27,y+10,u+d*14,v+6);
           line(u,v,x,y,j%2?gold:white);
+          if(j%3===0){
+            const q=(1+sin(t*1.8-j*.4+i))*.44;
+            star(u+(x-u)*q,v+(y-v)*q,2,white);
+          }
         }
       }
       for(let i=0;i<2;i++){
@@ -421,22 +514,37 @@ const SilentBeasts=(()=>{
       line(u,v,u*1.29,v*1.45,i%2?amber:gold,2);
       gem(u*1.29,v*1.45,3,pink);
     }
-    eye(p,0,-4,46,gold,t,cast);
-    for(let i=0;i<24;i++){
+    // Lost faces are caught between the outer rings of the final iris.
+    for(let j=0;j<6;j++){
+      const a=j*PI/3-t*.27,u=cos(a)*60,v=sin(a)*56-4;
+      oval(u,v,9,12,violet);line(u-6,v-4,u,v,lemon,2);
+      line(u+6,v-4,u,v,lemon,2);p.box(u-1,v+3,3,5,night);
+    }
+    const grasp=s.kill?SilentLiving.ease((s.dt-3.4)/1.38):0;
+    const shut=s.kill?SilentLiving.ease((s.dt-4.25)/.53):0;
+    eye(p,0,-4,46,gold,t,s.pose.alert,(1-shut)*(1-.52*s.pose.recoil));
+    if(shut<.45)for(let i=0;i<24;i++){
       const a=i*PI/12+t*.18;
       line(21*cos(a),-4+23*sin(a),27*cos(a),-4+27*sin(a),i%2?amber:lemon);
     }
     for(const d of [-1,1]){
-      hand(p,104*d,22+sin(t*2+d)*12,d,t);
-      hand(p,69*d,64+cos(t*2)*9,d,t+1);
+      const grip=max(grasp,s.pose.alert*.63);
+      hand(p,(104-grasp*74)*d,22+sin(t*2+d)*12-grasp*24,d,t,grip);
+      hand(p,(69-grasp*48)*d,64+cos(t*2)*9-grasp*39,d,t+1,grip);
+      if(grasp)for(let j=0;j<16;j++){
+        const f=(t*.9+j*.71)%1;
+        star(d*(24+f*48),18-j*2-f*49,j%2?1:2,gold);
+      }
     }
     for(let i=0;i<3;i++){
       const x=(i-1)*28;
       gem(x,49,10,i<b.broken?aqua:plum);
+      if(i===b.broken&&b.key)ring(x,49,14,14,gold);
       if(i<b.broken)star(x,49,4,white);
     }
   }
   function draw(p,c,level,s){
+    if(!s.pose)s.pose=SilentLiving.rest;
     if(!s.cache)s.cache=(_,fn)=>fn();
     [nautilus,twins,conductor,s.phase===1?whale:s.phase===2?seraph:voidGod][level-8](p,c,s);
   }

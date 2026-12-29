@@ -6,9 +6,10 @@ const SilentAudioEvents=(()=>{
   const materials=[
     ['paper','water'],['metal','flap'],['swish','hiss'],['metal','rumble'],
     ['stone','flap'],['burst','charge'],['shard','swish'],['metal','roar'],
-    ['stone','water'],['water','groan'],['shard','charge'],['rumble','shard']
+    ['stone','water'],['water','groan'],['shard','charge'],['rumble','shard'],
+    ['hiss','stone'],['metal','shard'],['metal','rumble'],['shard','hiss'],['stone','burst'],['roar','metal']
   ];
-  const voices=['paper','wings','hiss','groan','stone','burst','shard','roar','groan','groan','hiss','rumble'];
+  const voices=['paper','wings','hiss','groan','stone','burst','shard','roar','groan','groan','hiss','rumble','roar','groan','metal','hiss','rumble','roar'];
   const casts={ink:['water',1.5],rune:['paper',1.12],pierce:['swish',1.35],
     barrage:['flap',1.38],blade:['metal',.84],genesis:['charge',.82],counter:['wings',1.25],
     dawn:['charge',.63],eternal:['paper',.76]};
@@ -73,11 +74,14 @@ const SilentAudioEvents=(()=>{
       }
     }else{
       boss(voices[l],0,.88,1.12,.36,.8);
-      boss(l>=8?'water':'swish',.13,.78,.94,.1,.35);
+      boss(l>=8&&l<12?'water':'swish',.13,.78,.94,.1,.35);
       fx('flap',hit,.87,.68,-.32);
       fx('shard',hit+.07,.51,.87,-.29,.5);
       if(e.transform)fx('wings',hit+.22,.53,.71,-.33,.85);
     }
+    if(e.master)fx('wings',hit,.84,.75);
+    if(e.frenzy)boss('groan',hit,.71,.62);
+    if(e.ultimate)fx('burst',hit+.11,1,.59);
     if(lost)fx('rumble',hit+.28,1,.72,-.14,1.1);
     return q;
   }

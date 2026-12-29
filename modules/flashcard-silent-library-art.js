@@ -10,38 +10,49 @@ const SilentLibraryArt = (() => {
   const ink='#100d22', dark='#20132f', violet='#463057', gold='#d28a42', sun='#ffe39a',
     paper='#fff1c4', page='#e6bb80', fold='#a06455', cyan='#83ffef';
   const {sin,cos,PI,round,floor,abs,sqrt}=Math;
-  function layer(w,h) {
-    const canvas=document.createElement('canvas');
-    canvas.width=w; canvas.height=h;
-    return canvas.getContext('2d');
+  function create(canvas,level,portrait=false){
+    const raster=SilentRaster.create(),main=raster.layer(canvas.width,canvas.height);
+    const out=canvas.getContext('2d');
+    const render=build(raster,main,level,portrait);
+    if(portrait){out.putImageData(main.image,0,0);return}
+    return function draw(time,ratio,charge,event,still,lite,info){
+      render(time,ratio,charge,event,still,lite,info);
+      out.putImageData(main.image,0,0);
+    };
   }
-  function create(canvas,level,portrait=false) {
-    const main=canvas.getContext('2d'), bg=layer(320,180), sprite=layer(96,96);
-    main.imageSmoothingEnabled=false;
-    let c=bg;
+  function build({layer,parse,label},main,level,portrait){
+    const library=level<4&&!portrait;
+    const bg=library?layer(320,180):null,sprite=library?layer(128,128):null;
+    let c=bg||main;
     const [shade,mid,light,white]=palettes[level%4];
     let seed=97;
     const rnd=n=>(seed=seed*16807%2147483647)%n;
     function box(x,y,w,h,color) {
-      c.fillStyle=color; c.fillRect(round(x),round(y),round(w),round(h));
+      c.rect(round(x),round(y),round(w),round(h),parse(color));
     }
     function dot(x,y,color){box(x,y,1,1,color)}
     function line(x,y,u,v,color,size=1) {
       const n=Math.max(1,Math.ceil(Math.max(abs(u-x),abs(y-v))));
-      for(let i=0;i<=n;i++)box(x+(u-x)*i/n,y+(v-y)*i/n,size,size,color);
+      const col=parse(color);
+      for(let i=0;i<=n;i++)c.rect(round(x+(u-x)*i/n),round(y+(v-y)*i/n),size,size,col);
     }
     // Scanline fill avoids subpixel seams on sloping edges.
+    const xs=new Int32Array(64);
     function poly(color,...p) {
+      const col=parse(color);
       let lo=Infinity,hi=-Infinity;
       for(let i=1;i<p.length;i+=2){lo=Math.min(lo,p[i]); hi=Math.max(hi,p[i])}
       for(let y=Math.ceil(lo);y<=hi;y++){
-        const xs=[];
+        let count=0;
         for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){
           const a=p[i+1],b=p[j+1];
-          if((a>y)!==(b>y))xs.push(round(p[i]+(p[j]-p[i])*(y-a)/(b-a)));
+          if((a>y)===(b>y))continue;
+          const x=round(p[i]+(p[j]-p[i])*(y-a)/(b-a));
+          let k=count++;
+          while(k>0&&xs[k-1]>x){xs[k]=xs[k-1];k--}
+          xs[k]=x;
         }
-        xs.sort((a,b)=>a-b);
-        for(let k=0;k+1<xs.length;k+=2)box(xs[k],y,xs[k+1]-xs[k]+1,1,color);
+        for(let k=0;k+1<count;k+=2)c.rect(xs[k],y,xs[k+1]-xs[k]+1,1,col);
       }
     }
     function oval(x,y,w,h,color) {
@@ -51,9 +62,7 @@ const SilentLibraryArt = (() => {
       }
     }
     function glow(x,y,r,color,alpha=.4){
-      const g=c.createRadialGradient(x,y,0,x,y,r);
-      g.addColorStop(0,color);g.addColorStop(1,color+'00');
-      c.save();c.globalAlpha*=alpha;c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r);c.restore();
+      c.glow(x,y,r,color,alpha);
     }
     function star(x,y,r,color){
       line(x-r,y,x+r,y,color);line(x,y-r-1,x,y+r+1,color);dot(x,y,'#fff');
@@ -64,7 +73,8 @@ const SilentLibraryArt = (() => {
       line(x,y-r,x-1,y,col===light?white:sun);
     }
     function ring(x,y,r,h,col){
-      for(let i=0;i<r*7;i++)dot(x+cos(i/r)*r,y+sin(i/r)*h,col);
+      const color=parse(col);
+      for(let i=0;i<r*7;i++)c.rect(round(x+cos(i/r)*r),round(y+sin(i/r)*h),1,1,color);
     }
     function shelf(x,y,w,rows){
       const spines=['#713949','#423055','#343159','#734031','#4a2940','#275064','#635079','#3d2446'];
@@ -183,7 +193,7 @@ const SilentLibraryArt = (() => {
       glow(145,72,83,light,.16);
     }
     const candles=[[14,100,12],[24,104,8],[99,120,10],[191,119,11],[299,97,15],[308,103,9],[34,157,12],[40,163,7],[281,163,11]];
-    if(level<4 && !portrait)scene();
+    if(library){scene();bg.opaque=true}
     function book(x,y,w){
       for(const s of [-1,1]){
         c.save();c.translate(round(x),round(y));c.scale(s,1);
@@ -200,11 +210,12 @@ const SilentLibraryArt = (() => {
     }
     function eye(x,y,r,t,col=sun){
       oval(x,y,r+2,r+1,ink);
-      const h=(t%4>3.86)?1:r-1;
+      const h=Math.max(1,round((r-1)*pose.open));
+      const gaze=round(-1-pose.alert+sin(t*1.57)*.75);
       oval(x,y,r,h,gold);oval(x,y,r-1,h,col);
-      if(h>1){oval(x-1,y,1,h,ink);box(x-3,y-2,2,2,'#fff')}
+      if(h>1){oval(x+gaze,y,1,h,ink);box(x+gaze-2,y-2,2,2,'#fff')}
     }
-    let kick=0,death=0,attack=0;
+    let kick=0,death=0,attack=0,pose=SilentLiving.rest;
     function worm(t,cast,hurt){
       const bend=sin(t*2.8)*3+kick*6-attack*4;
       const spine=[[54,83],[68,79],[77,70],[78,58],[72,47],[60,40],[48,39],[35,37]];
@@ -214,13 +225,17 @@ const SilentLibraryArt = (() => {
         c.save();c.translate(round(x),round(y));
         if(death>.16+i*.05){c.restore();return}
         const r=10+floor(i*.8);
+        const flutter=round(3*sin(t*4-i*.72)+pose.alert*3);
+        poly(fold,-3,-9,6,-r-7,15+flutter,-r-9,9,-1);
+        poly(paper,-2,-8,6,-r-6,13+flutter,-r-7,7,-3);
+        line(6,-r-4,10+flutter,-r-5,gold);
         poly(ink,-7,-5,13,-r-8,11,-3,17,-5,10,7,-4,11);
         poly(page,-5,-5,11,-r-5,6,0,14,-3,8,5,-3,9);
         poly(paper,-5,-5,10,-r-4,3,-3);
         oval(0,0,r,r,ink);oval(0,0,r-2,r-2,shade);
         oval(-2,1,r-5,r-4,mid);oval(-3,4,r-7,4,light);
         for(let j=0;j<3;j++){
-          const yy=-r+2+j*5;
+          const yy=-r+2+j*5+round(sin(t*3.1+i*.9+j)*1.4);
           if(hurt===2 && (i+j)%3===0)continue;
           poly(fold,-r,yy+4,-4,yy-2,r-5,yy,r,yy+7,4,yy+4,-4,yy+4,-r,yy+9);
           poly(j===0?paper:page,-r,yy+4,-4,yy-2,r-5,yy,r,yy+5,3,yy+2,-5,yy+3,-r,yy+7);
@@ -239,6 +254,13 @@ const SilentLibraryArt = (() => {
       poly(ink,-18,-9,-9,-20,13,-17,24,-22,20,-10,26,-10,18,10,4,18,-16,21,-23,14,-11,7,-23,2);
       poly(mid,-16,-8,-6,-17,17,-13,16,7,6,15,-15,18,-6,8);
       poly(ink,-18,-2,0,4,10,1,7,13,-14,16,-9,8);
+      // The throat expands backwards as it draws the loose letters in.
+      const jaw=round(7*cast+sin(t*4)+attack*4);
+      oval(-6,10,12,5+Math.max(0,jaw),ink);
+      if(cast>.15)for(let i=0;i<13;i++){
+        const a=i*.59-t*7;
+        dot(-6+cos(a)*i*.68,10+sin(a)*i*.42,i%3?light:white);
+      }
       for(let j=0;j<4;j++){
         const x=-18+j*5;
         poly(paper,x,0,x+5,2,x+3,8-j%2*2);
@@ -250,7 +272,6 @@ const SilentLibraryArt = (() => {
         line(-12,y+2,-3,y+1,fold);line(9,y+2,15,y,fold);
       }
       poly(paper,-22,-2,-16,-6,-13,-1,-16,6);
-      const jaw=round(4*cast+sin(t*4));
       poly(ink,-22,14+jaw,-8,12+jaw,10,9,5,18,-15,22+jaw);
       poly(page,-20,15+jaw,-5,15+jaw,8,11,2,17,-14,20+jaw);
       for(let i=0;i<4;i++)poly(paper,-18+5*i,15+jaw,-15+5*i,10+jaw-i,-14+5*i,16+jaw);
@@ -264,15 +285,19 @@ const SilentLibraryArt = (() => {
     }
     function owl(t,cast,hurt){
       const f=round(sin(t*3.4)*5-cast*7);
+      const clock=t*1.6-6*cast+kick*2;
+      const swivel=round(3*Math.tanh(4*sin(t*1.48))-pose.alert*2);
       for(const s of [-1,1]){
         c.save(); c.translate(48,0);c.scale(s,1);
         for(let j=0;j<6;j++){
-          const x=45-3*j,y=17+8*j+f+round(s*kick*11+death*42);
+          const x=44-3*j+round(3*cast+sin(t*3-j*.54)),y=17+8*j+f+round(s*kick*9+death*36+sin(t*3.4-j*.71)*3);
           poly(ink,8,39,x,Math.max(1,y-12),x+2,y+8,x-2,y+26,17,58);
           poly('#71313b',10,40,x-1,y-7,x,y+6,x-4,y+21,17,55);
           poly(j%2?'#3d2236':'#573145',10,40,x-4,y,x-4,y+16,17,55);
           line(13,40,x-1,y-7,gold,2);line(x-1,y-6,x-2,y+10,light);
           if(hurt<2)line(x-3,y+6,x-5,y+13,page);
+          box(x-4,y+1,2,2,sun);line(x-5,y+4,x-8,y+10,'#ac6032');
+          if(sin(t*3-j)>.72)line(x-9,y+3,x-4,y+6,white);
         }
         poly(ink,0,46,20,42,18,70,9,91,0,85);
         poly(gold,0,43,18,44,16,68,9,86,0,77);
@@ -280,46 +305,65 @@ const SilentLibraryArt = (() => {
         c.restore();
       }
       oval(48,57,19,20,ink);oval(48,57,17,17,gold);oval(48,57,15,15,dark);
+      for(const d of [-1,1])SilentSkills.gear(pen,48+d*11,60,6,clock*d,gold);
+      ring(48,57,16,16,'#ffbf62');
       for(let j=0;j<12;j++){
         const a=j*PI/6;
         line(48+cos(a)*12,57+sin(a)*12,48+cos(a)*14,57+sin(a)*14,sun);
       }
-      for(const a of death>.21?[0,-1.57]:[t*1.6+death*50,t*.3+death*18])line(48,57,48+cos(a)*11,57+sin(a)*11,light,2);
+      for(const a of death>.21?[0,-1.57]:[clock+death*50,t*.3+death*18])line(48,57,48+cos(a)*11,57+sin(a)*11,light,2);
       gem(48,57,3,light);
+      c.save();c.translate(swivel,round(pose.breath*2+pose.recoil*4));
       for(const s of [-1,1]){
         c.save();c.translate(48,0);c.scale(s,1);
         poly(ink,0,16,12,15,27,3,22,24,24,33,14,44,0,49);
         poly(gold,0,18,14,16,24,8,19,27,22,32,13,41,0,46);
         poly(paper,0,22,21,15,17,30,20,32,10,40,0,43);
         eye(10,30,7,t,death>.17?ink:light);
+        ring(10,30,8,7,'#af532f');
+        if(pose.open>.6){
+          line(10,30,10+cos(clock*s)*5,30+sin(clock*s)*5,ink);
+          dot(10,30,white);
+        }
         poly(ink,0,30,3,21,21,18,13,25);
         line(1,26,19,19,sun,2);
         c.restore();
       }
       poly(ink,42,32,48,29,54,32,48,45);poly(light,44,33,48,31,52,33,48,41);
-      gem(48,14,6,light);
+      gem(48,14,6,light);c.restore();
     }
     function spider(t,cast,hurt){
       for(const s of [-1,1]){
         c.save();c.translate(48,0);c.scale(s,1);
         for(let i=0;i<4;i++){
-          const a=13+i*9-kick*6,b=round(9+i*11+sin(t*4+i)*5+death*41),
-            u=[34,43,43,36][i]-kick*(i+3),v=round(23+i*16+cos(t*4+i)*5-cast*12+kick*sin(i*5)*10);
+          const step=t*4+i*1.4+s*.86;
+          const a=13+i*9-kick*6+sin(step)*2,b=round(9+i*11+sin(step)*5+death*38),
+            u=[34,43,43,36][i]-kick*(i+3),v=round(23+i*16+cos(step)*5-cast*12+kick*sin(i*5)*10);
           for(const [col,w] of [[ink,5],[shade,3],[light,1]]){
             line(9,47+i*4,a,b,col,w);line(a,b,u,v,col,w);
           }
           gem(a+1,b+1,3,light);
           poly(ink,u,v-3,u+1,v+9,u-10,v+18,u-4,v);
           poly(page,u,v,u-1,v+8,u-8,v+15);
-          if(i<2&&death<.12)line(u,v+4,u,0,'#fda1d17a');
+          if(i<2&&death<.12){
+            const bend=sin(step*2)*2+kick*9;
+            line(u,v+4,u+bend,v*.5,'#fda1d17a');
+            line(u+bend,v*.5,u,0,'#fda1d17a');
+          }
         }
         c.restore();
       }
+      c.save();c.translate(round(pose.recoil*4),round(pose.breath*2-cast*5));
       oval(48,34,19,23,ink);oval(48,34,16,21,shade);
       for(let i=0;i<3;i++){
         const y=16+8*i;
         poly(mid,32,y+3,48,y+10,63,y+3,60,y+10,48,y+16,34,y+10);
       }
+      for(let i=0;i<6;i++){
+        const u=48+sin(i*3+t*.7)*12,v=31-(i*8+t*9)%18;
+        line(u-2,v,u+2,v-2,'#ff8198');line(u,v-2,u+1,v+2,'#ffdece');
+      }
+      ring(48,29,15,17,'#ef386e');
       gem(48,25,8,light);
       oval(48,56,22,18,ink);
       for(const s of [-1,1]){
@@ -330,17 +374,25 @@ const SilentLibraryArt = (() => {
         line(5,59,13,54,light,2);
         poly(ink,6,65,16,60,15,75,4,85,9,73);
         poly(paper,10,66,14,64,13,74,7,81);
-        for(let i=0;i<2;i++)gem(7+i*6,48-i*2,2,light);
+        for(let i=0;i<2;i++){
+          const u=7+i*6,v=48-i*2;
+          const shut=hurt<2&&sin(t*4+i*2+s)>.94;
+          oval(u,v,3,shut?1:3,ink);
+          if(!shut){oval(u,v,2,2,light);dot(u-1,v-1,white)}
+        }
         c.restore();
       }
       eye(48,43,5,t,light);
       if(hurt)line(51,47,58,54,fold);
+      c.restore();
     }
     function monarch(t,cast,hurt){
       for(let i=0;i<16;i++){
         const a=i*PI/8+t*.3;gem(48+cos(a)*35,41+sin(a)*35,i%2?1:3,light);
       }
       ring(48,41,32,32,mid);
+      const levitate=round(sin(t*2.6)*2-2*cast),kneel=round(10*SilentLiving.ease((death-.08)/.32));
+      c.save();c.translate(0,kneel);
       for(const s of [-1,1]){
         c.save();c.translate(48,0);c.scale(s,1);
         for(let i=0;i<6;i++){
@@ -358,36 +410,46 @@ const SilentLibraryArt = (() => {
           line(x+1,58,x+5,y-2,i%2?mid:light);
           dot(x+2,y-7,white);
         }
+        poly(ink,0,44,12,49,10,64,17,75,0,83);
+        for(let j=0;j<9;j++){
+          const u=2+j*7%10,v=74-(t*7+j*13)%22;
+          if(sin(j+t*3)>.8)star(u,v,1,white);else dot(u,v,light);
+        }
         line(2,58,19,44,mid);
         for(let j=0;j<4;j++)gem(7+j*4,55-j*4,1,light);
         poly(gold,16,38,26,30,24,40,16,44);
         gem(20,39,3,light);
         const y=round(55-cast*12+sin(t*3)*3);
-        for(let i=0;i<4;i++)line(29+i*3,y-i,27+i*3,y-6-i,paper,2);
+        poly(ink,23,44,29,y-3,38,y-4,37,y+6,30,y+8,21,52);
+        line(23,46,31,y+3,gold,3);
+        for(let i=0;i<4;i++){
+          const u=29+i*3,h=y-5-i+sin(t*4+i)*2;
+          line(u,y-i,u-1,h,gold,3);line(u,h,u-4,h-2-cast*3,paper,2);
+        }
         gem(33,y,5,light);
         poly(ink,0,18,17,16,14,36,7,46,0,48);
         poly(page,0,21,14,19,12,35,6,42,0,44);
         poly(paper,0,21,11,22,8,36,0,41);
         poly(ink,1,30,11,26,9,34,4,35);
-        line(4,32,9,29,light,2);
+        if(pose.open>.23)line(4,32,9,29,light,2);
         box(3,38,1,6,ink);
-        c.translate(round(kick*4),round(-kick*6+death*54));
+        c.translate(round(kick*4+cast*2),levitate-round(kick*6));
+        if(death>.16){c.restore();continue}
         poly(ink,0,1,7,14,17,6,14,24,0,28);
         poly(gold,0,4,6,17,15,10,12,22,0,26);
         line(1,22,12,19,sun,2);
         c.restore();
       }
-      gem(48+kick*4,18-kick*6+death*54,5,light);gem(48,51,6,light);
+      if(death<=.16)gem(48,18+levitate-kick*6,5,light);gem(48,51,6,light);
       if(kick||death){line(47,25,49,31,sun);line(49,31,45,40,sun)}
       for(let i=0;i<3;i++)gem(48,60+i*6,2,light);
       if(hurt)line(51,25,54,30,fold);
       if(hurt===2)line(54,30,53,40,fold);
-      book(48,79,25);
+      c.restore();
+      book(48,79+levitate,25);
     }
     function text(str,x,y,color,size){
-      c.font='bold '+size+'px "Segoe UI", sans-serif';c.textAlign='center';
-      c.lineWidth=2;c.strokeStyle=ink;c.strokeText(str,round(x),round(y));
-      c.fillStyle=color;c.fillText(str,round(x),round(y));
+      label(c,str,x,y,color,size);
     }
     // Both chapters share the pixel grid, glyphs and the same animated librarian.
     function on(ctx,render){
@@ -395,18 +457,28 @@ const SilentLibraryArt = (() => {
       c=ctx;ctx.save();
       try{render()}finally{ctx.restore();c=prior}
     }
-    const pen={layer,on,box,dot,line,poly,oval,glow,star,gem,ring,book,text};
+    function fade(opacity,paint){
+      const prev=c.globalAlpha;
+      c.globalAlpha*=opacity;paint();c.globalAlpha=prev;
+    }
+    const pen={fade,width:main.width,height:main.height,layer,on,box,dot,line,poly,oval,glow,star,gem,ring,book,text};
     c=main;
+    if(level>=12){
+      if(!portrait)return SilentHell.create(pen,main,level-12);
+      SilentInfernalBoss.draw(pen,main,level-12,main.width/2,main.height*.84,
+        {t:.7,phase:1,cast:0,hit:0,attack:0,death:0,entry:1,unfold:1,lite:true,b:{}});
+      return;
+    }
     if(level>=8){
       if(!portrait)return SilentAbyss.create(pen,main,level);
-      main.translate(140,145);
+      main.translate(187,154);
       SilentBeasts.draw(pen,main,level,{t:.9,phase:1,entry:1,hit:0,strike:0,cast:0,lite:true,b:{pair:[1,1],chains:0,target:0}});
       return;
     }
     if(portrait){
-      if(level<4)[worm,owl,spider,monarch][level](.8,0,0);
+      if(level<4){main.translate(8,8);[worm,owl,spider,monarch][level](.8,0,0)}
       else {
-        main.translate(108,188);
+        main.translate(175,250);
         SilentLibraryBosses.draw(pen,main,level,{t:.8,ratio:1,cast:0,strike:0,phase:1,armor:3,entry:1,fall:0});
       }
       return;
@@ -416,11 +488,13 @@ const SilentLibraryArt = (() => {
     return function draw(time,ratio,charge,event,still,lite,info={}){
       const s=SilentLibraryEffects.sample(level,time,ratio,charge,event,still,lite,info);
       const {t,cast,shake,entry}=s;
+      pose=s.pose=SilentLiving.pose(s);
       kick=s.hit?s.kick:0;death=s.death;attack=s.strike;
-      c=main;c.save();box(0,0,320,180,ink);c.translate(shake,0);c.drawImage(bg.canvas,0,0);
+      c=main;c.save();if(shake)box(0,0,320,180,ink);c.translate(shake,0);c.blit(bg,0,0);
       if(!lite&&!still){
+        const dust=level===1&&info.freezeAt!=null?Math.min(t,info.freezeAt):t;
         for(let i=0;i<42;i++){
-          const x=(i*79+sin(t+i)*5)%320,y=142-(i*47+t*(3+i%5))%131;
+          const x=(i*79+sin(dust+i)*5)%320,y=142-(i*47+dust*(3+i%5))%131;
           if(sin(i+t*2)>.8)star(x,y,1,page);else dot(x,y,'#fbcb9299');
         }
       }
@@ -431,12 +505,13 @@ const SilentLibraryArt = (() => {
       const bx=238+round(s.recoil-attack*12);
       const by=99+round(sin(t*2)*3+death*(level===2?55:14));
       oval(66,149,19,3,ink);
-      if(death<.56)oval(243,149,33,4,ink);
+      if(death<.56)oval(bx,149,round(31+(by-99)*.35),4,ink);
+      SilentLiving.chamber(pen,s,bx,by);
       if(!lite&&entry>.5&&death<.48)glow(bx,by,65,mid,.45);
       if(death<.85){
-        sprite.clearRect(0,0,96,96);
-        on(sprite,()=>[worm,owl,spider,monarch][level](t,cast,ratio<.35?2:ratio<.7?1:0));
-        SilentCinematics.show(pen,main,s,sprite,bx-48,by-48);
+        sprite.clear();
+        on(sprite,()=>{sprite.translate(16,16);[worm,owl,spider,monarch][level](t,cast,ratio<.35?2:ratio<.7?1:0)});
+        SilentCinematics.show(pen,main,s,sprite,bx-64,by-64);
       }
       if(!s.kill&&cast>0)ring(190,100,round(5+cast*9),round(5+cast*9),light);
       SilentLibraryEffects.combat(pen,main,s);
@@ -444,12 +519,13 @@ const SilentLibraryArt = (() => {
     };
   }
   function portrait(canvas,level,locked){
-    const size=level<4?96:level<8?216:284;
-    const source=layer(size,size);
-    create(source.canvas,level,true);
+    const size=level>=12?[126,180,206,222,276,276][level-12]:level<4?112:level<8?312:358;
+    const source=document.createElement('canvas');
+    source.width=source.height=size;
+    create(source,level,true);
     const out=canvas.getContext('2d');
     out.imageSmoothingEnabled=false;
-    out.drawImage(source.canvas,0,0,canvas.width,canvas.height);
+    out.drawImage(source,0,0,canvas.width,canvas.height);
     if(locked){
       out.globalCompositeOperation='source-in';
       out.fillStyle='#79768e';out.fillRect(0,0,canvas.width,canvas.height);

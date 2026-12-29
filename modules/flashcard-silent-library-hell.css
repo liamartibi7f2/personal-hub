@@ -1,0 +1,39 @@
+.fc-sl-hell .fc-sl-frame {box-shadow:0 0 0 1px #cc8258,0 10px 28px #21061755}
+.fc-sl[data-state=film] .fc-sl-hud,.fc-sl:not([data-state=ask],[data-state=hit],[data-state=miss]) .iv-gauge {display:none}
+.fc-sl-hell [data-el=energy] {color:#ffd6a0;letter-spacing:normal}
+.fc-sl .iv-gauge:not([hidden]) {
+  --rot:#ff8c75;display:flex;align-items:center;justify-content:center;gap:6px;
+  position:absolute;bottom:2%;left:50%;transform:translateX(-50%);
+  color:#fff3dd;background:#100a18ed;border:1px solid #98634e;padding:4px 6px;
+  font:600 12px/1.45 var(--font-body);white-space:nowrap
+}
+.iv-gauge:is([data-mode=ready],[data-mode=master]) {--rot:#77ffe2!important;border-color:var(--rot)!important}
+.iv-gauge[data-mode=lost] {--rot:#ff3f65!important}
+.iv-gauge>div {min-width:144px;padding-inline:4px}
+.iv-gauge span {display:block;height:5px;background:linear-gradient(90deg,#593d51 75%,#37736d 75%)}
+.iv-gauge i {display:block;height:100%;background:var(--rot);transform-origin:left}
+.fc-sl .iv-gauge button {padding:5px 8px;min-height:28px;font-size:12px;color:#ffe3bd;background:#362132;border:1px solid #825465}
+.fc-sl .iv-gauge button[aria-pressed=true],.iv-gauge[data-mode=ready] button:last-child {background:var(--rot);color:#1b0d1e}
+.fc-sl .iv-gauge button[aria-pressed=true] {outline:1px solid #fff;outline-offset:1px}
+.fc-sl .iv-gauge button:disabled {opacity:.55}
+.iv-film,.iv-head,.iv-replay {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.iv-film {min-height:88px;text-align:left;padding:6px}
+.iv-film button {flex:none}
+.fc-sl .iv-film small,.iv-head strong {color:var(--sl-gold);font-weight:700}
+.fc-sl .iv-film p {margin:4px 0;font:500 clamp(15px,1.4vw,19px)/1.5 var(--font-body)}
+.iv-forge {text-align:left;border-top:1px solid var(--sl-line);padding-top:10px;margin-top:12px}
+.iv-branches,.fc-sl .fc-sl-path:nth-of-type(4) nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.iv-branches {margin:9px 0}
+.fc-sl .iv-branches button {text-align:left;font-size:13px;padding:8px}
+.fc-sl .iv-branches button:disabled {opacity:.82}
+.iv-forge summary {cursor:pointer;color:var(--sl-accent)}
+.iv-forge details {padding:8px;background:var(--sl-soft);line-height:1.5}
+.iv-replay {flex-wrap:wrap;justify-content:start;gap:6px;margin-top:8px;font-size:13px}
+.fc-sl .iv-replay button {padding:5px 8px;font-size:13px}
+@media(max-width:650px){
+  .iv-branches {grid-template-columns:1fr}
+  .fc-sl .fc-sl-path:nth-of-type(4) nav {grid-template-columns:1fr 1fr}
+  .fc-sl .iv-gauge:not([hidden]) {position:static;transform:none;order:2;flex-wrap:wrap}
+  .fc-sl-hell .fc-sl-frame {display:flex;flex-direction:column}
+  .iv-head,.iv-film {flex-wrap:wrap}
+}

@@ -12,7 +12,7 @@ const SilentDivine=(()=>{
     const f=clamp(dt/e.contact),u=hx+18,v=g-36;
     if(e.judgement){
       for(let j=0;j<6;j++){
-        const a=PI*(j/5*.84+.08),m=x-82*cos(a),n=y-56*sin(a)-17;
+        const a=PI*(j/5*.84+.08),m=x-min(82,p.width-x-20)*cos(a),n=y-min(56,y-61)*sin(a)-13;
         const k=clamp((dt-.12-j*.113)/.28);
         if(k===1)continue;
         const q=m+(x-m)*k*k,h=n+(y-n)*k*k;
@@ -22,7 +22,7 @@ const SilentDivine=(()=>{
       }
       if(dt>.8){
         const k=clamp((dt-.8)/.29);
-        if(dt<1.17)sword(p,x-66+k*83,y-60+k*77,68,65,12,'#ffd767');
+        if(dt<1.17)sword(p,x-66+k*83,y+17-(1-k)*min(77,y-61),68,65,12,'#ffd767');
         if(dt>1){
           const r=round(12+clamp((dt-1)*3)*37);
           c.save();c.globalAlpha=clamp((1.5-dt)*3);
@@ -41,7 +41,7 @@ const SilentDivine=(()=>{
         const d=clamp(f*1.4);
         const sign=rank>=4?-1:1;
         line(x-42,y-42*sign,x-42+d*84,y+sign*(d*84-42),color,2);
-        if(rank>=4)line(x-42,y-42,x-42+d*84,y+d*84,'#fffbea',2);
+        if(rank>=4)line(x-42,y-42,x-42+d*84,y-42+d*84,'#fffbea',2);
         if(rank===5)for(let j=0;j<6;j++){
           const a=t+j*PI/3;
           gem(x+cos(a)*(1-f)*57,y+sin(a)*(1-f)*57,3,color);

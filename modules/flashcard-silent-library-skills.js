@@ -27,7 +27,12 @@ const SilentSkills=(()=>{
     }
   }
   function sword(p,x,y,dx,dy,w,col){
+    // Keep the tip, guard, pommel and outline together. Move the blade's
+    // starting pose into view, retaining its direction and final contact point.
     const length=Math.hypot(dx,dy),u=dy/length*w,v=-dx/length*w;
+    const padX=max(6,abs(u)*2+3),padY=max(6,abs(v)*2+3);
+    x=max(7+max(0,dx+padX,dx*1.24),min(p.width-8+min(0,dx-padX,dx*1.24),x));
+    y=max(6+max(0,dy+padY,dy*1.24),min(p.height-7+min(0,dy-padY,dy*1.24),y));
     const x1=x-dx,y1=y-dy;
     p.poly(col,x,y,x1+u,y1+v,x1-u,y1-v);
     p.poly(paper,x,y,x1+u*.5,y1+v*.5,x1-u*.4,y1-v*.4);
@@ -37,12 +42,20 @@ const SilentSkills=(()=>{
   }
   function glyphs(p,s,u,v,a,b,f,col,curve){
     const letters=s.event.letters;
-    letters.slice(0,s.lite?6:18).forEach((letter,i)=>{
-      const k=(f-i/min(18,letters.length)*.41)*1.32;
-      if(k<0||k>1)return;
-      const x=u+(a-u)*k,y=v+(b-v)*k+sin(PI*k)*curve(i);
-      p.line(x-5,y+1,x,y,col);p.text(letter,x,y,col,10);
-    });
+    const count=min(s.lite?6:14,letters.length);
+    const stagger=.44/max(1,count-1);
+    for(let i=0;i<count;i++){
+      const k=(f-stagger*i)/.56;
+      if(k<=0||k>=1)continue;
+      const t=k*(.78+.22*k);
+      const x=u+(a-u)*t;
+      const y=max(16,min(p.height-11,v+(b-v)*t+sin(PI*t)*curve(i)));
+      const trail=round(2+5*sin(PI*t));
+      p.fade(min(1,k*8,(1-k)*7),()=>{
+        p.line(x-trail,y+1,x-2,y+1,col);
+        p.text(letters[i],x,y,col,s.level<4?10:11);
+      });
+    }
   }
   function gear(p,x,y,r,t,col){
     p.oval(x,y,r,r,dark);p.ring(x,y,r,r,col);
@@ -85,7 +98,7 @@ const SilentSkills=(()=>{
       p.oval(a+12,51,39,8,'#253052');bolt(p,a+21,48,a,50+(b-50)*k,t,accent);
     }else if(level===6){
       for(let i=-3;i<=3;i++){
-        const m=a+i*9,h=b*k-abs(i)*6;
+        const m=a+i*9,h=60+(b-60)*k-abs(i)*6;
         p.poly(i%2?pink:aqua,m,h+11,m-4,h,m+3,h-10,m+4,h);
         p.line(m,h,m+14,h-35,paper);
       }
@@ -186,8 +199,8 @@ const SilentSkills=(()=>{
       }
     }else if(e.kind==='blade'){
       const g=clamp((f-.22)/.78);
-      const m=x-62+g*g*85,d=y-64+g*g*89;
-      p.line(x-67,y-70,m,d,aqua,3);sword(p,m,d,42,47,7,aqua);
+      const m=x-62+g*g*85,d=max(65,y-40)+(y+25-max(65,y-40))*g*g;
+      p.line(x-62,max(65,y-40),m,d,aqua,3);sword(p,m,d,42,47,7,aqua);
       glyphs(p,s,a,h,x-42,y-46,f*1.5,sun,()=>-35);
     }else if(e.kind==='genesis'){
       const r=round(17+min(1,f)*13);
@@ -202,5 +215,5 @@ const SilentSkills=(()=>{
       }
     }
   }
-  return {choose,cast,gear,web,sword,circle};
+  return {choose,cast,gear,web,sword,circle,glyphs};
 })();

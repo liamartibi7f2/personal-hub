@@ -1,7 +1,7 @@
 /* One mixer per mounted battle. The encoded bank is local and loaded with the app. */
 const SilentAudio=(()=>{
   'use strict';
-  const tracks=[4,4.5,5,6,5,5.5,5.5,7,5,6,6,8];
+  const tracks=[4,4.5,5,6,5,5.5,5.5,7,5,6,6,8,4,4,4,4,4,4];
   const storage='hub_fc_sl_mix_v1';
   const controls={master:['Tổng âm lượng',70],music:['Nhạc mở màn',60],magic:['Kỹ năng',75],
     boss:['Tiếng boss',65],air:['Môi trường',20],ui:['Giao diện',30]};
@@ -59,9 +59,10 @@ const SilentAudio=(()=>{
       }catch{ctx?.close().catch(()=>{});ctx=null}
     }
     function load(key){
-      if(!ctx||disposed||!SilentAudioBank[key])return Promise.resolve();
+      const encoded=SilentAudioBank[key]||((typeof SilentHellAudio!=='undefined')&&SilentHellAudio[key]);
+      if(!ctx||disposed||!encoded)return Promise.resolve();
       if(!loads.has(key)){
-        const bytes=Uint8Array.from(atob(SilentAudioBank[key]),ch=>ch.charCodeAt(0));
+        const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
         loads.set(key,ctx.decodeAudioData(bytes.buffer).then(buf=>{
           if(!disposed)buffers.set(key,buf);
         }).catch(()=>{}));
@@ -126,7 +127,7 @@ const SilentAudio=(()=>{
     }
     function combat(){
       clear();unlock();if(!ctx)return;
-      const token=epoch,key=round>=8?'depth':'wind';
+      const token=epoch,key=round>=8&&round<12?'depth':'wind';
       load(key).then(()=>{
         if(!disposed&&epoch===token)emit('air',key,0,.85,round<4?.74:round===11?.8:1,0,0,'air');
       });
@@ -144,7 +145,8 @@ const SilentAudio=(()=>{
     function destroy(){
       disposed=true;clear();buffers.clear();loads.clear();ctx?.close().catch(()=>{});ctx=null;
     }
-    return {prepare,intro,combat,answer,pause,resume,clear,ui,destroy,unlock,tracks,
+    function scene(key){unlock();emit('boss',key,0,.76,.8,0,1.85)}
+    return {prepare,intro,combat,answer,scene,pause,resume,clear,ui,destroy,unlock,tracks,
       cut:()=>stop(v=>v.tag==='event')};
   }
   return {mount};

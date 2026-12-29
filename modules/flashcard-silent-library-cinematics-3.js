@@ -5,21 +5,24 @@ const SilentDepthScenes=(()=>{
   const gold='#ffbf47',ice='#86fff8',white='#fffde4',dark='#090723',pink='#ff83ca';
   const clamp=x=>min(1,max(0,x)),ramp=(x,a,b)=>clamp((x-a)/(b-a));
   function sample(time,ratio,charge,event,still,lite,b,level,origin){
-    const t=still?0:time/1000,dt=event?(time-event.at)/1000:99;
+    const dt=event?(time-event.at)/1000:99;
     const impact=dt-(event?.contact||0),hit=!!event?.ok,kill=ratio===0,j=level-8;
+    const stop=hit&&!still?(event.reflect?.075:event.fast?.05:event.base===50?0:.025):0;
+    const hold=clamp(1-(impact-.12)/.62)*min(stop,max(0,impact));
+    const t=still?0:time/1000-hold;
     const shift=b.morph&&!still?clamp(dt*1000/event.sceneMs):0;
     const phase=shift&&shift<.405?event.form:b.phase;
     const entry=still?1:b.entry??1;
     const death=kill?(still?1:clamp(dt*1000/SilentDeep.levels[j].end)):0;
-    const kick=still||impact<0?0:clamp(1-impact/.32)**2;
+    const kick=still||impact<0?0:clamp(1-(impact-hold)/.32)**2;
     const shake=lite||still?0:round(cos(t*102)*(kick*(event?.reflect?3:2)+2*max(0,1-abs(shift-.42)*12)));
     const recoil=hit?round(kick*(event.fast?8:5)):0;
     const cast=still?0:max(0,(charge-.5)*2,b.echo||b.storm?.63:0);
     const strike=still||hit?0:max(0,1-abs(dt-.29)*5);
     const drop=round([139,-165,-182,162][j]*(1-ramp(entry,.1,.71))**2);
-    const target=event?.target||0;
-    const x=[252,231,316,phase===1?242:309][j];
-    const y=[139,phase===2?132:target?171:93,137,phase===1?119:phase===2?111:128][j];
+    const target=dt<.8?event?.target??0:b.target||0;
+    const x=[250,250,origin,phase===1?261:origin][j];
+    const y=[136,phase===2?120:target?147:93,129,phase===1?114:phase===2?108:121][j];
     return {level,j,t,dt,event,impact,hit,kill,shift,phase,entry,death,kick,shake,recoil,cast,strike,drop,
       x,y,origin,still,lite,b,ratio,ground:211,hx:83};
   }
@@ -28,8 +31,8 @@ const SilentDepthScenes=(()=>{
     const {ring,oval,line,star,glow,box}=p;
     if(entry<1){
       if(j===0||j===3){
-        oval(x,188,round(140*entry),11,'#160e3199');
-        for(let i=0;i<5;i++)ring(x,187,round(128*entry)+i*5,8+i,ice);
+        oval(x,188,round(126*entry),11,'#160e3199');
+        for(let i=0;i<5;i++)ring(x,187,round(106*entry)+i*5,8+i,ice);
       }else{
         for(let k=0;k<2;k++){
           const u=x+cos(entry*9+k*PI)*93*(1-entry),v=128+sin(entry*9+k*PI)*48;
@@ -60,19 +63,21 @@ const SilentDepthScenes=(()=>{
       c.restore();
     }
   }
-  function reveal(p,c,s,sprite,x,y){
+  function reveal(p,c,s,sprite,x,y,zoom){
     const {j,entry:f,death:d,shift:m}=s;
     c.save();
     const fade=ramp(d,j===3?.62:.19,j===3?.88:.83);
     c.globalAlpha=ramp(f,.08,.37)*(1-fade);
-    if(j===0&&f<1){c.beginPath();c.rect(0,0,448,192);c.clip()}
-    if(m>.19&&m<.72||fade>.01){
-      const shatter=fade||(m<.405?ramp(m,.19,.405):1-ramp(m,.405,.72));
-      for(let k=0;k<228;k+=4){
-        const dx=round(shatter**2*sin(k*5)*111),dy=round(shatter**2*(k-104)*.87);
-        c.drawImage(sprite,0,k,300,4,x+dx,y+k+dy,300,4);
+    if(j===0&&f<1)c.bottom=192;
+    // Pause on the reaction, then break apart. Keep the rebuilt silhouette
+    // coherent while its wings open or the surviving twin absorbs the other.
+    if(m>.29&&m<.55||fade>.01){
+      const shatter=fade||(m<.405?ramp(m,.29,.405):1-ramp(m,.405,.55));
+      for(let k=0;k<sprite.height;k+=4){
+        const dx=round(shatter**2*sin(k*5)*64),dy=round(shatter**2*(k-152)*.87);
+        c.blit(sprite,x+dx,y+dy,zoom,k,k+4);
       }
-    }else c.drawImage(sprite,x,y);
+    }else c.blit(sprite,x,y,zoom);
     c.restore();
   }
   function debris(p,s,f,kind){
@@ -105,10 +110,27 @@ const SilentDepthScenes=(()=>{
           line(u+d*3,93,u+d*19,82,dark,4);
         }
       }else if(j===1){
-        const a=e.target?gold:ice;
+        const a=e.target?ice:gold;
         for(let i=0;i<20;i++)star(x+sin(i+t)*76*(1-k),130+(e.target?1:-1)*(55-95*k)+sin(i)*28,2,a);
       }else{
-        for(let i=0;i<5;i++)line(170,88+i*13,430,95+i*13,pink,2);
+        const snap=ramp(m,.15,.37);
+        for(let i=0;i<5;i++){
+          const y=88+i*13;
+          line(170,y,302-snap*60,y+sin(i)*42*snap,pink,2);
+          line(302+snap*60,y-sin(i)*42*snap,430,y+7,pink,2);
+        }
+        line(270,147,298-snap*29,106+snap*27,white,3);
+        line(298+snap*22,106-snap*16,331+snap*20,62+snap*14,gold,3);
+        if(snap>0)star(298,106,round(12*(1-snap)),white);
+      }
+    }
+    if(j===1&&m>.25&&m<.84){
+      const transfer=ramp(m,.25,.84),dir=e.target?1:-1;
+      const col=e.target?ice:gold;
+      for(let i=0;i<18;i++){
+        const a=i*.35+t*5,r=(1-transfer)*66;
+        const u=x-44+cos(a)*r,v=122+dir*42*(1-transfer)+sin(a)*r*.48;
+        star(u,v,i%3?1:3,col);
       }
     }
     if(m>.27&&m<.7){
@@ -116,7 +138,7 @@ const SilentDepthScenes=(()=>{
       const w=round(max(0,1-abs(m-.405)*9)*33);
       if(w>0){box(x-w,0,2*w,226,color);box(x-w*.49,0,w,226,white);glow(x,111,98,white,.76)}
     }
-    if(h>0&&h<1)for(let i=0;i<3;i++)ring(x,128,round(h*(152-i*16)),round(h*(116-i*15)),i?color:white);
+    if(h>0&&h<1)for(let i=0;i<3;i++)ring(x,128,round(h*(124-i*16)),round(h*(99-i*15)),i?color:white);
     if(m>.46){
       c.save();c.globalAlpha=min(ramp(m,.46,.55),1-ramp(m,.91,1));
       box(0,8,448,31,'#0c071ec9');line(106,39,342,39,color);gem(102,39,3,color);gem(346,39,3,color);
@@ -170,6 +192,10 @@ const SilentDepthScenes=(()=>{
     if(d<.8&&d>.13)debris(p,s,ramp(d,.13,.81),j?'star':'page');
     if(j===0&&d>.45){
       const u=ramp(d,.45,.93);
+      const words=s.b.words.slice(-7);
+      if(u<1)p.fade(1-u,()=>words.forEach((word,i)=>{
+        p.text(word.slice(0,10),x-15+cos(i*2.4)*(36+u*47),126-i*6-34*u,white,9);
+      }));
       for(const side of [-1,1]){
         const m=x+side*round(48*u);
         p.poly('#135079',m,202,m,139,m+side*63,201);

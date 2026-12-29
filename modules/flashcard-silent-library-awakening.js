@@ -100,13 +100,14 @@ const SilentAwakening=(()=>{
         bolt(p,u,v,a,h,t,aqua);star(a,h,12,gold);
       }else if(e.kind==='barrage'){
         for(let i=0;i<6;i++){
-          const k=clamp(f*1.5-i*.09),q=x-100*(1-k)+sin(i*3)*40,m=y*k;
+          const k=clamp(f*1.5-i*.09),q=x-100*(1-k)+sin(i*3)*40,m=65+(y-65)*k;
+          if(k<=0||k>=1)continue;
           line(q-35,m-56,q,m,'#ff703d',5);line(q-28,m-51,q,m,gold,3);gem(q,m,7,ivory);
           text(e.letters[i%e.letters.length],q,m+4,white,9);
         }
       }else if(e.kind==='blade'){
-        sword(p,x-89+116*f*f,y-90+112*f*f,82,82,11,gold);
-        for(let i=0;i<6;i++)line(x-83+i*9,y-83,x-42+i*8,y-89+i*6,ivory);
+        sword(p,x-89+116*f*f,86+(y-64)*f*f,72,60,10,gold);
+        for(let i=0;i<6;i++)line(x-83+i*9,max(16,y-83),x-42+i*8,max(10,y-89)+i*6,ivory);
       }else if(e.kind==='genesis'){
         circle(p,x,y,round(12+f*64),-t*4,pink);
         glow(x,y,85,gold,.9);star(x,y,round(8+44*f),white);
@@ -131,15 +132,12 @@ const SilentAwakening=(()=>{
           if(i<2)line(q,m,q+73,64+sin((i+1)*4)*21,gold);
           star(q,m,7,pink);text(b.words.slice(-3)[i]?.slice(0,12)||'✧',q,m-12,white,11);
         }
-        for(let i=0;i<9;i++)sword(p,213+i*15+44*f,45+106*f-abs(i-4)*8,18,42,4,iceColor(i));
+        for(let i=0;i<9;i++)sword(p,213+i*15+44*f,94+69*f-abs(i-4)*8,18,42,4,iceColor(i));
       }else{
         p.book(u+24,v-39,30);circle(p,x,y,round(65-48*f),t*4,gold);
-        bolt(p,u,v-38,x,y,t,gold);sword(p,x,y*f,0,81,9,white);
+        bolt(p,u,v-38,x,y,t,gold);sword(p,x,82+(y-82)*f,0,58,9,white);
       }
-      e.letters.slice(0,lite?7:18).forEach((letter,i)=>{
-        const k=clamp(f*1.34-i*.018);
-        text(letter,u+(x-u)*k,v+(y-v)*k-26*sin(k*PI)+sin(i*4)*8,white,11);
-      });
+      if(e.kind!=='barrage')SilentSkills.glyphs(p,s,u,v,x,y,f,white,i=>-26+sin(i*4)*10);
     }
     if((!hit||e.backlash)&&impact<.22){
       const k=e.backlash?clamp((dt-.24)/.27):f;
@@ -171,14 +169,8 @@ const SilentAwakening=(()=>{
     }
     for(let i=0;i<(lite?6:e.power?37:22);i++){
       const z=m+cos(i*7)*impact*(71+5*i),o=n+sin(i*7)*impact*120+82*impact*impact;
-      if(o>210)continue;
+      if(o>210||o<8||z<9||z>p.width-9)continue;
       if(i%4)box(z,o,3,2,i%2?color:white);else gem(z,o,3,color);
-    }
-    if(impact<.74){
-      const r=max(57,n-33-impact*34);
-      if(e.reflect||e.power||e.fast)text(e.reflect?'PHẢN ĐÒN':e.power?'THỨC TỈNH':'PERFECT',m,r-13,color,10);
-      text(hit?'−'+e.damage:'−1 ♥',m,r+4,color,17);
-      if(e.backlash)text('−1 ♥',hx,139,'#ff8399',14);
     }
   }
   function iceColor(i){return i%2?gold:aqua}

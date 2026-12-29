@@ -6,21 +6,22 @@ const SilentAbyss=(()=>{
   function create(p,c,level){
     const {layer,on,box,poly,line,oval,star,glow,ring,gem}=p;
     const j=level-8,accent=[ice,'#92faff','#ff8dfa',gold][j];
-    const bg=layer(448,252),floorArt=layer(448,252),beast=layer(300,228),cache=new Map();
-    const origin=[320,291,316,309][j],ground=211;
+    const bg=layer(448,252),floorArt=layer(448,252),beast=layer(416,304),cache=new Map();
+    // Fixed across phases. A changing pose must never cause the camera to pump.
+    const origin=[311,291,306,309][j],ground=211;
+    const zoom=[.9,.67,.79,.71][j],centerY=[127,117,124,121][j];
+    bg.opaque=true;
     let seed=828;
     const rnd=n=>(seed=seed*16807%2147483647)%n;
     function cached(key,fn){
       if(!cache.has(key)){
-        const a=layer(300,228);
-        on(a,()=>{a.translate(150,114);fn()});cache.set(key,a.canvas);
+        const a=layer(416,304);
+        on(a,()=>{a.translate(208,152);fn()});cache.set(key,a);
       }
-      beast.drawImage(cache.get(key),-150,-114);
+      beast.blit(cache.get(key),-208,-152);
     }
     function sky(colors){
-      const grad=bg.createLinearGradient(0,0,0,240);
-      colors.forEach((col,i)=>grad.addColorStop(i/(colors.length-1),col));
-      bg.fillStyle=grad;bg.fillRect(0,0,448,252);
+      bg.sky(240,colors.map((col,i)=>[i/(colors.length-1),col]));
     }
     function coral(x,y,size,k,color,shade){
       const u=x+k*size,v=y-size;
@@ -134,7 +135,23 @@ const SilentAbyss=(()=>{
         coral(x,225,x===149?10:10+rnd(15),rnd(5)*.15,j===1?'#ff7c83':'#b952b4',j===1?'#8e3263':'#482067');
       }
     });
-    function water(t,lite,impact){
+    // Cache the recoloured background for the current seal count, never recolour
+    // the text, player, enemies or HUD. The original background stays intact.
+    let faded,restored=-1;
+    function memorySky(n){
+      if(n>=3)return bg;
+      if(!faded){faded=layer(448,252);faded.opaque=true}
+      if(restored===n)return faded;
+      restored=n;
+      const src=bg.image.data,out=faded.image.data,f=.1+.3*n;
+      for(let i=0;i<src.length;i+=4){
+        const gray=(src[i]*3+src[i+1]*6+src[i+2])*.1;
+        for(let k=0;k<3;k++)out[i+k]=gray+(src[i+k]-gray)*f;
+        out[i+3]=src[i+3];
+      }
+      return faded;
+    }
+    function water(t,lite,impact,reverse){
       const amount=lite?12:60;
       if(j===0){
         for(let i=0;i<amount*2;i++){
@@ -148,11 +165,12 @@ const SilentAbyss=(()=>{
       }else if(j===3){
         for(let i=0;i<amount;i++){
           const x=i*97%451,y=190-(i*37+t*(4+i%7))%191;
-          if(i%10===0)p.book(x,y,5);else box(x,y,1,8,gold);
+          if(i%10===0)p.book(15+x%418,14+y*.91,5);else box(x,y,1,8,gold);
         }
       }else{
         for(let i=0;i<amount;i++){
-          const x=(i*199+sin(i+t)*5)%452,y=204-(i*41+t*(6+i%8))%205;
+          const x=(i*199+sin(i+t)*5)%452,rise=(i*41+t*(6+i%8))%205;
+          const y=reverse?rise:204-rise;
           if(i%4===0)ring(x,y,2+i%3,2+i%3,'#94edff78');else box(x,y,1,2,'#afedff96');
         }
         if(j===1)for(let i=0;i<(lite?3:12);i++){
@@ -176,27 +194,31 @@ const SilentAbyss=(()=>{
     return function draw(time,ratio,charge,event,still,lite,b){
       const s=SilentDepthScenes.sample(time,ratio,charge,event,still,lite,b,level,origin);
       const {t,shake,death,entry,phase,shift}=s;
-      c.save();box(0,0,448,252,dark);c.translate(shake,0);
-      c.drawImage(bg.canvas,0,0);water(t,lite,s.kick);
+      s.pose=SilentLiving.pose(s);
+      c.save();if(shake)box(0,0,448,252,dark);c.translate(shake,0);
+      const before=!still&&s.impact<0?event?.before:null;
+      const state=before?{...b,broken:before.broken,chains:before.chains,beat:before.beat}:b;
+      const sky=j===3&&phase===3?memorySky(state.broken||0):bg;
+      c.blit(sky,0,0);water(t,lite,s.kick,j===2&&phase===2);
       SilentDepthScenes.behind(p,c,s);
       const x=origin+round(s.recoil-s.strike*16+sin(t*1.2)*3);
-      const y=round(129+sin(t*1.7)*4+s.drop);
+      const y=round(centerY+sin(t*1.7)*4+s.drop);
       if(entry>.05&&death<.91){
-        beast.clearRect(0,0,300,228);
+        beast.clear();
         on(beast,()=>{
-          beast.translate(150,114);
-          SilentBeasts.draw(p,beast,level,{...s,cache:cached});
+          beast.translate(208,152);
+          SilentBeasts.draw(p,beast,level,{...s,b:state,cache:cached});
         });
         if(s.kick>.35&&s.hit||shift>.28&&shift<.41){
-          beast.save();beast.globalCompositeOperation='source-atop';
-          beast.fillStyle=shift?'#fff0b6bb':'#ffecbc70';beast.fillRect(0,0,300,228);beast.restore();
+          beast.tint(shift?'#fff0b6bb':'#ffecbc70');
         }
-        SilentDepthScenes.reveal(p,c,s,beast.canvas,x-150,y-114);
+        SilentDepthScenes.reveal(p,c,s,beast,x-208*zoom,y-152*zoom,zoom);
       }
-      c.drawImage(floorArt.canvas,0,0);
+      c.blit(floorArt,0,0);
       if(!lite&&!still&&b.combo>=3)for(const x of [17,165,427])glow(x,199,42,accent,.36);
+      SilentLiving.impact(p,s);
       SilentAscension.draw(p,c,s,SilentAwakening.hero);
-      if(!still){SilentAwakening.spell(p,c,s);SilentDivine.draw(p,c,s)}
+      if(!still){SilentAwakening.spell(p,c,s);SilentDivine.draw(p,c,s);SilentLibraryEffects.feedback(p,s)}
       SilentDepthScenes.front(p,c,s);
       c.restore();
     };

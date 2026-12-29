@@ -53,7 +53,7 @@ html[data-theme="ember-noir"] .fc-sl {
 .fc-sl small { display:block; color:var(--sl-dim); font:500 13px/1.5 var(--font-body); }
 .fc-sl header small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .fc-sl-frame {
-  position:relative; box-shadow:0 0 0 1px #140e23,0 0 0 2px #b48056,0 14px 36px #0e021c4a;
+  position:relative; overflow:hidden; isolation:isolate; box-shadow:0 0 0 1px #140e23,0 0 0 2px #b48056,0 14px 36px #0e021c4a;
   background:#100d1c;
 }
 .fc-sl-frame canvas { display:block; width:100%; height:auto; image-rendering:pixelated; }
@@ -96,6 +96,7 @@ html[data-theme="ember-noir"] .fc-sl {
 .fc-sl[data-state=win] .fc-sl-hud { opacity:.6; }
 .fc-sl[data-state=hit] .fc-sl-msg { font-weight:600; }
 body:is(.perf-lite,.theme-optimized) .fc-sl-title { background-color:#120d21e6; }
+.fc-sl-hud strong,.fc-sl [data-el=seconds] { font-variant-numeric:tabular-nums; }
 .fc-sl-hud strong { font:700 21px/1.5 var(--font-body); color:#ffdfa2; }
 .fc-sl-hud span { font-size:12px; }
 .fc-sl-track { height:6px; background:var(--sl-soft); overflow:hidden; margin-top:6px; border-radius:2px; }

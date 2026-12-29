@@ -29,21 +29,28 @@ const SilentLibraryEffects=(()=>{
     const fall=kill?max(0,min(1,(death-.2)/.62)):0;
     const cast=still?0:max((b.warn||b.counter) ? .65 : 0,(charge-.58)/.42,!hit&&dt<.35?sin(9*dt):0);
     const strike=still||hit?0:max(0,1-abs(dt-.36)*5);
-    const [x,y]=[[224,91],[238,103],[240,94],[240,99],[253,107],[225,110],[254,85],[303,122]][level];
+    const [x,y]=[[224,91],[238,103],[240,94],[240,99],[241,107],[208,110],[255,102],[291,134]][level];
     const accent=['#cd8aff',gold,'#ff618c',ice,ice,ice,rose,fire][level];
     return {level,ratio,charge,event,b,still,lite,t,dt,hit,kill,impact,tier,kick,recoil,shake,entry,death,fall,cast,strike,
       x,y,hx:level<4?66:76,ground:level<4?149:187,accent,bolt};
   }
-  // 3x5 hand-pixelled digits. Paint the entire outline before adding the foreground.
-  const digits=['75557','26227','71747','71717','55711','74717','74757','71111','75757','75717'];
-  function number(p,value,x,y,color,size){
-    const str=String(value);
-    for(const border of [1,0])for(let i=0;i<str.length;i++){
-      const rows=digits[+str[i]];
-      for(let j=0;j<5;j++)for(let k=0;k<3;k++)if(+rows[j] & (4>>k)){
-        p.box(x+(4*i+k-2*str.length)*size-border,y+j*size-border,size+2*border,size+2*border,border?'#170f2c':color);
-      }
-    }
+  // Final pass keeps a hit readable above the spell. Movement and opacity use
+  // the same paused clock as the blade, including when a new question unlocks.
+  function feedback(p,s){
+    const {event:e,impact:t,hit,hx,ground,still}=s;
+    if(still||!e||t<0||t>=.82||e.kind==='eternal'||e.kind==='dawn')return;
+    const deep=s.level>=8;
+    const color=!hit?'#ff94a3':e.reflect?ice:e.fast||e.power?gold:white;
+    const title=e.break?'VỠ GIÁP':e.reflect?'PHẢN ĐÒN':e.power?'THỨC TỈNH':e.fast?'HOÀN HẢO':'';
+    const x=hit?s.x:hx;
+    const lift=1-(1-t/.82)**3;
+    const y=max(deep?84:69,(hit?s.y:ground-24)-12)-lift*16;
+    const show=min(1,t*34,(.82-t)*4.5);
+    p.fade(show,()=>{
+      if(hit&&title)p.text(title,x,y-(deep?16:13),color,deep?10:9);
+      if(!hit||e.damage)p.text(hit?'−'+e.damage:'−1 ♥',x,y+3,color,deep?17:14);
+      if(e.backlash)p.text('−1 ♥',hx,ground-61-lift*16,'#ff94a3',14);
+    });
   }
   function combat(p,c,s){
     const {b,t,dt,impact,event:e,still,lite,hit,kill,tier,hx,ground:g,level}=s;
@@ -70,10 +77,11 @@ const SilentLibraryEffects=(()=>{
         if(tier>=2)for(const side of [-1,1])p.line(a-r,d-r*side,a+r,d+r*side,white,2);
       }
     }
-    const n=lite?5:[4,10,18,28][tier];
+    SilentLiving.impact(p,s);
+    const n=hit?0:lite?5:[4,10,18,28][tier];
     for(let j=0;j<n;j++){
       const u=a+cos(j*7)*impact*(62+j*4),v=d+sin(j*5)*impact*84-63*impact+137*impact**2;
-      if(v>g+1)continue;
+      if(v>g+1||v<9||u<10||u>p.width-10)continue;
       if(level===1 && j<3)SilentSkills.gear(p,u,v,4,t+j,gold);
       else if(level===6&&j%3===0)p.gem(u,v,2,rose);
       else if(level===2)p.line(u,v,u+4,v+5,'#ff5084');
@@ -85,10 +93,7 @@ const SilentLibraryEffects=(()=>{
       for(let j=0;j<9;j++)p.text('✧',hx+sin(j*5)*28,g-19+impact*35,ice,7);
       p.line(hx-23,g,hx-3,g-3,ice);p.line(hx+3,g+1,hx+24,g,ice);
     }
-    const y=hit?max(41,d-34-impact*24):d-32+impact*22;
-    if(hit&&(e.reflect||e.fast))p.text(e.break?'VỠ GIÁP':e.reflect?'COUNTER':'PERFECT',a,y-5,col,8);
-    if(!hit)p.line(a-9,y+6,a-5,y+6,col,2);
-    if(!hit||e.damage)number(p,hit?e.damage:1,a,y,col,hit&&tier>=2&&impact<.15?3:2);
+    feedback(p,s);
   }
-  return {sample,combat,bolt};
+  return {sample,combat,feedback,bolt};
 })();
