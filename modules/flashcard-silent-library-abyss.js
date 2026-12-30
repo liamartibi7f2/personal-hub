@@ -7,6 +7,7 @@ const SilentAbyss=(()=>{
     const {layer,on,box,poly,line,oval,star,glow,ring,gem}=p;
     const j=level-8,accent=[ice,'#92faff','#ff8dfa',gold][j];
     const bg=layer(448,252),floorArt=layer(448,252),beast=layer(416,304),cache=new Map();
+    const final=j===3?SilentApocalypse.create(p,c):null;
     const ghost=j===1?layer(416,304):null;
     // Fixed across phases. A changing pose must never cause the camera to pump.
     const origin=[311,291,306,309][j],ground=211;
@@ -211,9 +212,16 @@ const SilentAbyss=(()=>{
       }
     }
     const pink='#fbb8fb';
+    let pressure=0,trim=false,lastTime=-1;
     return function draw(time,ratio,charge,event,still,lite,b){
+      // Only shed background detail after sustained load. Never alter the game
+      // clock, input, actor pose, contact or the timing of a transformation.
+      const start=performance.now();
+      if(time<lastTime||time-lastTime>500){pressure=0;trim=false}
+      lastTime=time;
       const s=SilentDepthScenes.sample(time,ratio,charge,event,still,lite,b,level,origin);
       const {t,shake,death,entry,phase,shift}=s;
+      if(final&&s.kill&&(still||s.dt>=6.5)){final.threshold(s);return}
       // During the phase shot the shared spotlight replaces large per-actor
       // halos. Keep full-rate poses, silhouettes, foreground shards and text.
       const actors=shift?{...s,lite:true}:s;
@@ -221,13 +229,21 @@ const SilentAbyss=(()=>{
       c.save();if(shake)box(0,0,448,252,dark);c.translate(shake,0);
       const before=!still&&s.impact<0?event?.before:null;
       const state=before?{...b,broken:before.broken,chains:before.chains,beat:before.beat}:b;
-      world.backdrop({...s,b:state},source=>memorySky(source,state.broken||0));
-      water(t,lite,s.kick,j===2&&phase===2);
+      const quiet=trim&&!still||lite;
+      world.backdrop({...s,b:state,lite:quiet},source=>memorySky(source,state.broken||0));
+      water(t,quiet,s.kick,j===2&&phase===2);
       if(shift&&light)spotlight(shift);
+      if(!still&&!shift&&event){
+        const active=event.kind==='genesis'||event.reflect||event.judgement;
+        const k=active?min(1,s.dt*8)*max(0,min(1,(event.judgement?1.49:.79)-s.dt)*4):0;
+        if(k>0)p.fade(.32*min(1,k),()=>box(-4,0,456,252,dark));
+      }
       SilentDepthScenes.behind(p,c,s);
       const x=origin+round(s.recoil-s.strike*16+sin(t*1.2)*3);
       const y=round(centerY+sin(t*1.7)*4+s.drop);
-      if(entry>.05&&death<.91){
+      if(final&&s.kill&&final.cut(event)){
+        final.sever(s,beast,x-208*zoom,y-152*zoom,zoom);
+      }else if(entry>.05&&death<.91){
         beast.clear();
         on(beast,()=>{
           beast.translate(208,152);
@@ -236,16 +252,24 @@ const SilentAbyss=(()=>{
         if(s.kick>.35&&s.hit||shift>.28&&shift<.41){
           beast.tint(shift?'#fff0b6bb':'#ffecbc70');
         }
-        SilentDepthScenes.reveal(p,c,s,beast,x-208*zoom,y-152*zoom,zoom);
+        if(final&&s.kill&&s.dt>=4.7)final.sever(s,beast,x-208*zoom,y-152*zoom,zoom);
+        else SilentDepthScenes.reveal(p,c,s,beast,x-208*zoom,y-152*zoom,zoom);
       }
       c.blit(floorArt,0,0,1,110);
-      world.combat(s);
-      if(!actors.lite&&!still&&b.combo>=3)for(const x of [17,165,427])glow(x,199,42,accent,.36);
+      world.combat(quiet?{...s,lite:true}:s);
+      if(!quiet&&!actors.lite&&!still&&b.combo>=3)for(const x of [17,165,427])glow(x,199,42,accent,.36);
       SilentLiving.impact(p,s);
-      SilentAscension.draw(p,c,actors,SilentAwakening.hero);
-      if(!still){SilentAwakening.spell(p,c,s);SilentDivine.draw(p,c,s);SilentLibraryEffects.feedback(p,s)}
+      SilentTranscendence.draw(p,c,actors);
+      SilentSpellcraftIII.cast(p,c,s);
+      if(final&&s.kill)final.eternal(s);
       SilentDepthScenes.front(p,c,s);
       c.restore();
+      if(!lite&&!still){
+        const cost=performance.now()-start;
+        pressure=min(24,max(0,pressure+(cost>15?4:cost<11?-1:0)));
+        if(pressure>=16)trim=true;
+        if(!pressure)trim=false;
+      }
     };
   }
   return {create};

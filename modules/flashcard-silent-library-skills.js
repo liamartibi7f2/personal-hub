@@ -4,6 +4,8 @@ const SilentSkills=(()=>{
   const {PI,sin,cos,round,min,max,abs}=Math;
   const aqua='#7dffeb',blue='#46a4ff',sun='#ffd56d',paper='#fff6da',pink='#ff8fe9',fire='#ff6037',dark='#171331';
   const names={ink:'Đạn Mực',rune:'Cổ Ngữ Kích',pierce:'Tinh Tú Xuyên Phá',barrage:'Mưa Cổ Ngữ',blade:'Thiên Kiếm',genesis:'Khởi Nguyên'};
+  const citadelNames={ink:'Tinh Mực Thiên Hà',rune:'Thiên Văn Cổ Ngữ',pierce:'Thần Thương Tinh Tú',
+    barrage:'Vạn Tinh Giáng Thế',blade:'Thiên Không Trảm',genesis:'Khởi Nguyên Thiên Giới'};
   const counters=['Thanh Tẩy','Nghịch Chuyển','Đoạn Tơ','Chân Danh','Phá Thành','Phản Lôi','Khúc Xạ','Nhật Quang Phản Chiếu'];
   const clamp=v=>min(1,max(0,v));
   function choose(level,event,n,turn,kill,perfect){
@@ -13,7 +15,7 @@ const SilentSkills=(()=>{
       kill&&perfect?'genesis':reflect?'counter':n>=10&&n%5===0?'genesis':n>=5?'blade':
       n>=3?'barrage':event.fast?'pierce':'rune';
     return {kind,reflect:kind==='counter',
-      name:kind==='counter'?counters[level]:kind==='dawn'?'Bình minh':names[kind],
+      name:kind==='counter'?counters[level]:kind==='dawn'?'Bình Minh Khởi Nguyên':(level>=4&&level<8?citadelNames:names)[kind],
       contact:{ink:.22,rune:.29,pierce:.28,barrage:.34,blade:.35,genesis:.46,counter:.45,miss:.42,dawn:1.8}[kind]};
   }
   function circle(p,x,y,r,t,col,flat=1){

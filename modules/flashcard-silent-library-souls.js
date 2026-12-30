@@ -50,6 +50,18 @@ const SilentSouls=(()=>{
     ui.hidden=!root.matches('[data-state="ask"],[data-state="hit"],[data-state="miss"]');
     const can=b.rot>=75&&b.rot<100&&b.will===3;
     ui.dataset.mode=b.control>0?'master':b.control<0?'lost':can?'ready':'';
+    const bar=ui.querySelector('span');
+    let will=bar.querySelector('.iv-will');
+    if(!will){
+      will=document.createElement('small');
+      will.className='iv-will';
+      will.setAttribute('aria-hidden','true');
+      bar.append(will);
+    }
+    will.textContent='◆'.repeat(b.will)+'◇'.repeat(3-b.will);
+    // The additional 14 is guaranteed on a correct answer with the seal open.
+    bar.style.setProperty('--intent',Math.max(0,Math.min(100,b.rot+(b.stance>0?14:b.stance<0?-24:0)))+'%');
+    bar.dataset.intent=b.control||can&&b.stance<0?'0':String(b.stance);
     ui.querySelector('i').style.transform='scaleX('+b.rot/100+')';
     ui.querySelector('b').textContent=b.control?(b.control>0?'Làm chủ +30%':'Mất kiểm soát −35%')+' · '+Math.abs(b.control):
       'Ăn mòn '+b.rot+' · Tỉnh '+b.will+'/3';

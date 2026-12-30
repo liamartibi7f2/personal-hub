@@ -5,7 +5,7 @@ const SilentWorlds=(()=>{
   const {sin,cos,round,abs,max,min,floor,PI,sqrt}=Math;
   const tau=PI*2,ink='#0c0b21',gold='#f6b85e',cream='#fff4cb',aqua='#84ffec';
   const clamp=x=>max(0,min(1,x)),ramp=(x,a,b)=>clamp((x-a)/(b-a));
-  const phases=[1,2,2,3,2,2,2,2,3,3];
+  const phases=[2,2,2,3,2,2,2,2,3,3];
   function create(p,c,level,base){
     const {on,box,dot,line,oval,poly,star,gem,glow,ring,fade}=p;
     const j=level-8,hue=['#85faff','#67ffdf','#f291ff','#ffd073','#ff742e','#59edcc','#ffa84c','#ff486d','#ff973e','#ca89ff'][j];
@@ -30,6 +30,15 @@ const SilentWorlds=(()=>{
       }
     }
     function port(){
+      if(up){
+        box(0,0,448,202,'#2517557f');
+        for(let i=0;i<12;i++){
+          const x=76+i*34,y=71+round(31*sin(i*3.6));
+          spire(x,y,8,154,'#263568','#4a81a7','#7efedf');
+          for(let j=0;j<7;j++)box(x-7,155+j*5,14-j,2,'#91fff159');
+        }
+        for(let j=0;j<3;j++)ring(329,114,80+j*7,73+j*6,'#9bfff66b');
+      }
       // The promontory and beacon sit just in front of the last sunset ridge.
       for(let k=0;k<24;k++){
         const x=rnd(98),y=92+rnd(27);

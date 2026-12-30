@@ -27,7 +27,7 @@ const SilentHero=(()=>{
     const mode=pose(s),down=mode==='defeat',won=mode==='victory';
     const hit=mode==='hurt'?max(0,1-impact*1.68):0;
     const weak=mode==='critical',look=mode==='thinking';
-    const opening=s.level<4;
+    const opening=s.level<8;
     const casting=opening&&event&&(mode==='casting'||mode==='attacking'||mode==='counter');
     const windup=casting?min(1,dt/event.contact/(event.reflect?.36:.2)):0;
     const fire=casting?windup===1:mode==='attacking';

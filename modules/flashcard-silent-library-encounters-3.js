@@ -67,6 +67,7 @@ const SilentDeep=(()=>{
     function resolve(base,hint,term,hp,maxHP,timeout,q,left){
       const ok=base>0,fast=base===150,power=b.awake>0;
       const e={base,ok,fast,damage:base,target:b.target,form:b.phase,mode:b.mode,power,previousPair:b.pair.slice()};
+      if(b.mode==='beat')e.tone=b.order[b.beat];
       b.combo=ok?b.combo+1:0;
       if(ok){
         b.words.push(term);
@@ -117,6 +118,8 @@ const SilentDeep=(()=>{
           b.pair=[0,0];b.storm=false;b.balance=0;
         }
       }
+      // Visual threshold only. Keep memory, echoAt and the turn counter intact.
+      if(level===8&&b.phase===1&&hp>e.damage&&hp-e.damage<=maxHP*.5)b.phase=2;
       if(level===10&&b.phase===1&&hp-e.damage<maxHP*.4){
         b.phase=2;
         // Complete an in-progress phrase in its original order.
@@ -133,7 +136,7 @@ const SilentDeep=(()=>{
       }
       if(b.phase!==e.form){
         e.transition=b.phase;
-        e.scene=final?(b.phase===2?'Thiên Thần Sa Ngã':'Ngày Tàn Ngôn Ngữ'):twin?'Thủy Triều Cuồng Nộ':'Nghịch Tấu';
+        e.scene=level===8?'Đại Hồi Âm':final?(b.phase===2?'Thiên Thần Sa Ngã':'Ngày Tàn Ngôn Ngữ'):twin?'Thủy Triều Cuồng Nộ':'Nghịch Tấu';
       }
       return e;
     }

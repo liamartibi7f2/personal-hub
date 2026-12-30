@@ -37,3 +37,12 @@
   .fc-sl-hell .fc-sl-frame {display:flex;flex-direction:column}
   .iv-head,.iv-film {flex-wrap:wrap}
 }
+
+.fc-sl .iv-gauge span{position:relative}
+.fc-sl .iv-gauge span::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 2px),#150b20 calc(25% - 2px) 25%);z-index:1}
+.fc-sl .iv-gauge span:not([data-intent="0"])::after{content:"";position:absolute;left:var(--intent);bottom:-1px;height:8px;border-left:2px solid #fff8cb;z-index:2}
+.fc-sl .iv-gauge span[data-intent="1"]::after{border-color:#ff4268}
+.fc-sl .iv-gauge .iv-will{position:absolute;right:0;bottom:6px;letter-spacing:1px;color:#ffda84;font:10px/1.25 system-ui}
+.fc-sl .iv-gauge:is([data-mode=lost],[data-mode=master]) .iv-will{display:none}
+.fc-sl .iv-gauge>div{min-width:168px}
+.fc-sl .iv-gauge:not([data-mode=master],[data-mode=lost]) b{display:block;padding-right:34px}

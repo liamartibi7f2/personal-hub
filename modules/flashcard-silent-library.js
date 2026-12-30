@@ -81,7 +81,7 @@ const SilentLibrary = (() => {
           if(!battle.armor){battle.open=3;event.break=true}
         }else{
           event.damage=base*1.5;
-          if(--battle.open===0)battle.armor=2;
+          if(--battle.open===0){battle.armor=2;event.reform=true}
         }
       }else if(battle.counter){
         battle.lastBreath=false;
@@ -439,7 +439,9 @@ const SilentLibrary = (() => {
       event.lostCombo=lostCombo;
       Object.assign(event,match.spell?match.spell(event,ok&&damage>=hp,perfect):SilentSkills.choose(level,event,match.battle.combo,attempts+1,ok&&damage>=hp,perfect));
       if(level<12)SilentEvolution.advance(match.battle,event);
-      if(event.judgement)event.name+=' · Phán Quyết Thiên Giới';
+      // The eclipse and final sword replace the normal judgement cut-in.
+      if(level===7&&(event.transition||event.kind==='dawn'))event.judgement=false;
+      if(event.judgement&&!(level>=8&&level<12&&(event.transition||damage>=hp)))event.name+=' · Phán Quyết Thiên Giới';
       attempts++;
       input.readOnly=action('hint').disabled=action('submit').disabled=true;
       if(ok){
@@ -447,7 +449,8 @@ const SilentLibrary = (() => {
         if(event.heal)hearts=Math.min(5,hearts+1);
         if(event.backlash)hearts--;
         if(level>=12&&level<18)souls.record(match.battle,null,!hp,perfect&&hearts===5);
-        const morph=level>=8&&event.transition&&!stillMode()&&hp&&hearts;
+        if(level===7&&event.transition)event.scene=event.transition===2?'Hắc Nhật Giáng Lâm':'Diệt Thế Long Thần';
+        const morph=level>=7&&event.transition&&!stillMode()&&hp&&hearts;
         const label=event.name+(event.break?' · Vỡ giáp!':event.paired?' · Liên kết hoàn tất!':'');
         // Reveal the next prompt immediately. First input may cut the recovery short.
         if(hp&&hearts&&!morph)next();
@@ -460,13 +463,13 @@ const SilentLibrary = (() => {
         const evolution=event.ascend&&hp?' · '+SilentEvolution.names[event.rank]:'';
         el('message').textContent=label+(damage?'  −'+damage+' HP':'')+warning+evolution;
         state=!hp?'win':!hearts?'miss':morph?'morph':'hit';
-        const recovery=morph?(level===23?4400:level===11||level===17?3400:2450):!hearts?2000:
+        const recovery=morph?(level===7?3200:level===23?4400:level===11||level===17?3400:2450):!hearts?2000:
           Math.max(event.transition?1050:510,stillMode()?0:SilentEvolution.duration(event));
         phaseEnd=elapsed+(hp?recovery:(stillMode()?300:event.short?3100:config.end||SilentCinematics.defeatMs[level]));
-        if(morph||!hp&&level>=8&&!stillMode()){
+        if(morph||!hp&&level>=7&&!stillMode()){
           event.sceneMs=phaseEnd-elapsed;
           action('scene').hidden=false;
-          el('questionNo').textContent=morph?'Biến hình · '+event.scene:level>=18?event.name:level===17?'Táng Thế Ma Pháp':level===11?'Vĩnh Hằng Thánh Thư':'Kết liễu';
+          el('questionNo').textContent=morph?'Biến hình · '+event.scene:level>=18?event.name:level===17?'Táng Thế Ma Pháp':level===11?'Vĩnh Hằng Thánh Thư':level===7?'Bình Minh Khởi Nguyên':'Kết liễu';
           el('seconds').textContent='';
         }
       }else{
@@ -498,7 +501,7 @@ const SilentLibrary = (() => {
         state='dawn';root.dataset.state=state;
         panel.innerHTML=level===11?
           '<div class="fc-sl-intro"><div><small>Chương III hoàn thành</small><h2>Biển sao ký ức</h2><p>Không một từ ngữ nào thực sự biến mất, chừng nào vẫn còn người nhớ đến nó.</p></div><button class="fc-sl-primary" data-do="summary">Xem kết quả →</button></div>':
-          '<div class="fc-sl-intro"><div><small>Chương II hoàn thành</small><h2>Bình minh đã trở lại</h2><p>Bạn đã giải phóng pháo đài.</p></div><button class="fc-sl-primary" data-do="summary">Xem kết quả →</button></div>';
+          '<div class="fc-sl-intro"><div><small>Chương II hoàn thành</small><h2>Bình minh đã trở lại.</h2><p>Nhưng dưới đáy đại dương, những ký ức bị lãng quên đang thức giấc.</p></div><button class="fc-sl-primary" data-do="summary">Xem kết quả →</button></div>';
         hud();paint(true);action('summary').focus({preventScroll:true});return;
       }
       summary(won);
@@ -618,7 +621,7 @@ const SilentLibrary = (() => {
       (action('skip')||$('.fc-sl-controls input')).focus();animate();
     }
     function skipScene(){
-      if(paused||level<8)return;
+      if(paused||level<7)return;
       audio.cut();
       if(state==='win'){elapsed=phaseEnd;finish(true)}
       else if(state==='morph'){event=null;next();animate()}
@@ -668,7 +671,7 @@ const SilentLibrary = (() => {
       if(!paused&&level>=12&&e.target.matches('input')&&['ArrowUp','ArrowDown'].includes(e.key)){
         e.preventDefault();if(!e.repeat)stance(e.key==='ArrowUp'?1:-1);return;
       }
-      if(!paused&&level>=8){
+      if(!paused&&level>=7){
         if(e.key==='Enter'&&(state==='win'||state==='morph')){
           e.preventDefault();if(!e.repeat)skipScene();return;
         }

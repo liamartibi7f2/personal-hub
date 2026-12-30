@@ -57,7 +57,8 @@ const SilentHellMatch=(()=>{
     }
     function resolve(base,hint,term,hp,total,timeout,q){
       const ok=base>0,fast=base===150,clean=ok&&!hint,k=b.challenge;
-      const e={ok,fast,hint,base,damage:base,form:b.phase,oldRot:b.rot,oldControl:b.control,oldKeys:b.keys,stance:b.stance};
+      const e={ok,fast,hint,base,damage:base,form:b.phase,oldRot:b.rot,oldControl:b.control,oldKeys:b.keys,stance:b.stance,
+        challenge:k,hazard:b.turns%5,oldLock:b.lock,oldSeal:b.seal,oldChain:b.chain};
       b.turns++;b.combo=ok?b.combo+1:0;
       if(ok){
         b.words.push(term);

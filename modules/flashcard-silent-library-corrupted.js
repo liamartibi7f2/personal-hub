@@ -73,7 +73,8 @@ const SilentFallen=(()=>{
       line(-9,-19,6,-13,trim,2);line(-6,-27,8,-9,night,2);
       // Sloped hood, torn peak, split mask and asymmetric eyes.
       const h=s.down?7:round(hurt*4+sin(t*2.7));
-      c.save();c.translate(0,h);
+      const puppet=s.battle&&control<0;
+      c.save();c.translate(puppet?5:0,h+(puppet?6:0));
       poly(night,-14,-29,-19,-41,-14,-50,-24,-60,-10,-56,0,-57,10,-52,15,-37,19,-31,4,-26);
       poly(fabric,-12,-32,-16,-41,-10,-50,-19,-57,-7,-53,0,-54,8,-50,12,-37,15,-33,2,-29);
       poly(divine?'#fff4d1':'#835077',-12,-49,-6,-52,4,-51,10,-43,0,-47,-10,-42);
@@ -82,6 +83,10 @@ const SilentFallen=(()=>{
       poly(bone,9,-47,12,-42,9,-39,6,-43);
       if(!s.down&&t%4.5<4.36){
         box(-1,-39,3,4,ice);box(8,-39,3,4,ember);box(9,-39,1,1,white);
+        if(s.battle&&rot>=75){
+          gem(3,-46,3,control>0?ice:red);line(3,-47,3,-45,night);
+          if(puppet)line(-3,-37,11,-37,red,2);
+        }
         if(hot||divine)star(9,-38,3,ember);
       }
       if(form>=4||rot>=50||divine)for(const d of [-1,1]){
@@ -102,6 +107,11 @@ const SilentFallen=(()=>{
       gem(2,-24,4,ember);box(2,-26,1,4,night);
       const u=16+attack*9,v=-13-attack*11;
       line(6,-24,u,v,night,6);line(7,-23,u,v,trim,3);
+      if(s.battle&&rot>=25){
+        line(5,-25,10,-21,ember,2);line(10,-21,u,v,ember);
+        line(-9,-34,-4,-27,ember);line(-4,-27,-9,-21,ember);
+        if(rot>=50)line(-9,-21,1,-17,red);
+      }
       const tip=form>=3||divine?31:17;
       line(u-4,v+11,u+6,v-tip,night,4);line(u-3,v+11,u+7,v-tip,trim,2);
       if(form>=1||divine){

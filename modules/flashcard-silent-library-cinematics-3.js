@@ -48,18 +48,6 @@ const SilentDepthScenes=(()=>{
         line(x+cos(a)*r,119+sin(a)*r,x+cos(a)*(r+52*f),119+sin(a)*(r+52*f),i%3?gold:white);
       }
     }
-    if(j===3&&d>.76){
-      c.save();c.globalAlpha=ramp(d,.76,.94);
-      box(-4,0,456,252,'#141639');
-      for(let i=0;i<13;i++)glow(i*41-12,173-i*9,76,i%2?'#595ccd':'#b047aa',.53);
-      for(let i=0;i<180;i++){
-        const a=i*109%449,h=i*71%192;
-        if(i%13)box(a,h,1,1,white);else star(a,h,1+i%2,gold);
-        box(a,190+i%15,2+i%7,1,i%2?ice:'#9375e7');
-      }
-      oval(338,95,42,42,'#ffecaa');oval(331,88,39,39,'#412765');
-      c.restore();
-    }
   }
   function reveal(p,c,s,sprite,x,y,zoom){
     const {j,entry:f,death:d,shift:m}=s;
@@ -89,92 +77,10 @@ const SilentDepthScenes=(()=>{
       else p.star(u,v,1+i%2,i%3?ice:pink);
     }
   }
-  function mutation(p,c,s){
-    const {shift:m,j,t,event:e,origin:x,phase}=s;
-    const {box,line,poly,gem,ring,star,glow,text}=p;
-    const k=ramp(m,.19,.68),h=ramp(m,.405,.84);
-    const color=[ice,ice,pink,gold][j];
-    if(m<.405){
-      if(j===3&&phase===1){
-        for(let i=0;i<7;i++){
-          const a=i*PI/3+.37;
-          line(x,128,x+cos(a)*117*k*2,128+sin(a)*95*k*2,dark,5);
-          line(x,128,x+cos(a)*117*k*2,128+sin(a)*95*k*2,gold,2);
-        }
-      }else if(j===3){
-        for(const d of [-1,1]){
-          const u=x+d*k*80;
-          poly(gold,u,62,u+d*24,84,u+d*17,106,u,125);
-          line(u+d*3,93,u+d*19,82,dark,4);
-        }
-      }else if(j===1){
-        const a=e.target?ice:gold;
-        for(let i=0;i<20;i++)star(x+sin(i+t)*76*(1-k),130+(e.target?1:-1)*(55-95*k)+sin(i)*28,2,a);
-      }else{
-        const snap=ramp(m,.15,.37);
-        for(let i=0;i<5;i++){
-          const y=88+i*13;
-          line(170,y,302-snap*60,y+sin(i)*42*snap,pink,2);
-          line(302+snap*60,y-sin(i)*42*snap,430,y+7,pink,2);
-        }
-        line(270,147,298-snap*29,106+snap*27,white,3);
-        line(298+snap*22,106-snap*16,331+snap*20,62+snap*14,gold,3);
-        if(snap>0)star(298,106,round(12*(1-snap)),white);
-      }
-    }
-    if(j===1&&m>.25&&m<.84){
-      const transfer=ramp(m,.25,.84),dir=e.target?1:-1;
-      const col=e.target?ice:gold;
-      for(let i=0;i<18;i++){
-        const a=i*.35+t*5,r=(1-transfer)*66;
-        const u=x-44+cos(a)*r,v=122+dir*42*(1-transfer)+sin(a)*r*.48;
-        star(u,v,i%3?1:3,col);
-      }
-    }
-    if(m>.27&&m<.7){
-      debris(p,s,k,j===3?(e.form===1?'chain':'shard'):'star');
-      const w=round(max(0,1-abs(m-.405)*9)*33);
-      SilentWorlds.fracture(p,x,w,color,s.lite,j===1?.54:j===2?-.54:0);
-    }
-    if(h>0&&h<1)for(let i=0;i<3;i++)ring(x,128,round(h*(124-i*16)),round(h*(99-i*15)),i?color:white);
-    if(m>.46){
-      c.save();c.globalAlpha=min(ramp(m,.46,.55),1-ramp(m,.91,1));
-      box(0,8,448,31,'#0c071ec9');line(106,39,342,39,color);gem(102,39,3,color);gem(346,39,3,color);
-      text(e.scene.toUpperCase(),224,30,white,16);c.restore();
-    }
-  }
-  function eternal(p,c,s){
-    const {t,dt,b,lite,death:d}=s,{book,text,glow,star,box,line,oval}=p;
-    const words=b.words.slice(-12);
-    if(dt<4.8){
-      const r=1-ramp(dt,1.6,3.2),k=ramp(dt,1,3);
-      if(dt>.68)words.forEach((w,i)=>{
-        const a=i*2*PI/words.length+t*1.4;
-        text(w.slice(0,12),133+cos(a)*108*r,104+sin(a)*63*r,i%2?gold:ice,10);
-      });
-      if(k){glow(132,105,72,gold,.65);book(132,105,round(8+58*k))}
-      if(dt>2.8){
-        const f=ramp(dt,2.8,4.7);
-        const x=141+197*f**3,y=46+100*f**4;
-        SilentSkills.sword(p,x,y,64+86*f,11+48*f,9+13*f,ice);
-        for(let i=0;i<30;i++)star(x-i*5,y-i*1.6+sin(t*6+i)*7,1,gold);
-      }
-    }else if(d<.88){
-      const f=ramp(dt,4.8,6.6);
-      line(172,37,430,197,white,round(1+11*(1-f)));
-      oval(309,125,round(87*(1-f)),max(1,round(86*(1-f))),dark);
-      for(let i=0;i<(lite?13:68);i++){
-        const a=t*4+i*2.4,r=(24+i%21*6)*(1-f);
-        star(309+cos(a)*r,125+sin(a)*r,2,i%3?gold:white);
-      }
-      glow(309,125,134,white,ramp(dt,6.1,6.65));
-    }
-    if(d>.88)words.slice(-8).forEach((w,i)=>text(w.slice(0,15),54+i%4*108,62+92*floor(i/4)+sin(t+i)*8,white,10));
-  }
   function front(p,c,s){
     const {j,entry:f,death:d,origin:x,t,shift,still,lite}=s;
     if(still)return;
-    if(shift)mutation(p,c,s);
+    if(shift)SilentApocalypse.transformation(p,c,s);
     if(f<1&&f>.13){
       if(j===0||j===3)for(let i=0;i<(lite?10:62);i++){
         const u=x+(i%2?1:-1)*(40+f*i*2),v=193-sin(ramp(f,.13,.95)*PI)*(40+i*1.8);
@@ -186,10 +92,16 @@ const SilentDepthScenes=(()=>{
       }
     }
     if(!d)return;
-    if(j===3){eternal(p,c,s);return}
+    if(j===3)return;
     if(d<.8&&d>.13)debris(p,s,ramp(d,.13,.81),j?'star':'page');
     if(j===0&&d>.45){
       const u=ramp(d,.45,.93);
+      for(let j=0;j<(lite?5:16);j++){
+        const a=j*2.4,v=153-93*u+sin(t*4+a)*13,u0=307-264*u-j*5;
+        if(u0<8)continue;
+        p.oval(u0,v,6,3,j%2?ice:gold);
+        p.poly(ice,u0+4,v,u0+10,v-4,u0+10,v+4);p.dot(u0-3,v,dark);
+      }
       const words=s.b.words.slice(-7);
       if(u<1)p.fade(1-u,()=>words.forEach((word,i)=>{
         p.text(word.slice(0,10),x-15+cos(i*2.4)*(36+u*47),126-i*6-34*u,white,9);

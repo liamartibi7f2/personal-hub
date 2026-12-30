@@ -92,47 +92,9 @@ const SilentCinematics=(()=>{
     }else c.blit(sprite,x,y,zoom);
     c.restore();
   }
-  function dawn(p,s){
-    const {t,dt,b,death:d,impact,lite}=s;
-    if(dt<1.95){
-      const k=clamp(1-dt/1.55);
-      const words=b.words.slice(-9);
-      words.forEach((word,i)=>{
-        const a=i*PI*2/words.length+t*2;
-        p.text(word.slice(0,12),108+cos(a)*82*k,129+sin(a)*51*k,gold,9);
-      });
-      SilentSkills.circle(p,100,145,round(10+k*43),t*2,gold);
-      p.glow(101,145,47,gold,.67);
-    }
-    if(dt>1.18&&dt<2.39){
-      const x=115+ramp(dt,1.18,1.8)*210;
-      SilentSkills.sword(p,x,121,150,-18,13,gold);
-      p.star(x,122,19,ivory);
-    }
-    if(impact>=0&&d<.72){
-      p.glow(291,134,96,gold,.56);
-      const consume=ramp(d,.29,.47);
-      for(let i=0;i<15;i++){
-        const k=(consume+i/15)%1;
-        const u=145+146*k,v=55+79*k+sin(PI*k)*sin(t*5+i)*21;
-        p.star(u,v,i%2?2:1,ivory);
-      }
-      for(let i=0;i<(lite?4:12);i++){
-        const a=i*2.4,r=round(20+120*ramp(d,.29,.56));
-        s.bolt(p,291,134,291+cos(a)*min(r,84),134+sin(a)*min(r*.7,69),t,gold);
-      }
-    }
-    if(d>.48&&d<.88){
-      for(let j=0;j<(lite?9:55);j++){
-        const a=j*2.4;
-        p.star(279+cos(a)*j*2.05,165+sin(a)*43-260*(d-.48),j%3,gold);
-      }
-    }
-  }
   function defeat(p,c,s){
     const {level,death:d,t,ground:g,still,lite}=s;
     const count=lite?9:32;
-    if(level===7){if(!still)dawn(p,s);return}
     if(!d)return;
     const x=level<4?239:[277,272,284,280][level-4];
     const k=ramp(d,.16,.82);

@@ -201,11 +201,13 @@ const SilentHellStory=(()=>{
     }else if(id===1){
       floor();glow(208,172,58,ice,.68);
       for(let i=0;i<7;i++)poly(ice,192+i*5,199,191+i*6,164+sin(t*7+i)*17,201+i*5,199);
+      if(t<10.6)fade(ease(t,1,5),()=>SilentPossession.shadow(p,311,91,t,false,.4*ease(t,5,10),lite));
       hero(127,198,{down:true,form:3});
       if(t<10.6)fade(.85,()=>hero(311,220-ease(t,0,5)*39,{form:5,rot:100,control:-1}));
       else {eye(224,80,1);text('OBSERVED',224,127,gold,17)}
     }else if(id===2){
       floor();for(let i=0;i<7;i++)SilentSkills.sword(p,19+i*30,192+i%3*6,-9,48,5,bone);
+      fade(ease(t,1,6),()=>SilentMalareth.swords(p,310,121,92,t,1-ease(t,3,7)));
       SilentInfernalBoss.draw(p,c,5,310,211,{t,phase:1,cast:0,hit:0,attack:0,death:0,unfold:ease(t,6,10),lite,b:{keys:0}});
       hero(79,205,{form:5});
     }else if(closing){
@@ -220,6 +222,7 @@ const SilentHellStory=(()=>{
         const u=300-77*ease(t,8,14);
         ring(u,116,8,8,white);line(u,123,u,146,white,3);box(u,141,8,3,gold);
       }
+      if(t>=12&&t<32.4)SilentRebirth.passage(p,t,lite);
       if(t>=12){
         // Two currents from the archive spiral in opposite directions.
         const bloom=ease(t,12,20),lift=ease(t,22,30),rush=ease(t,36,43);
@@ -272,6 +275,7 @@ const SilentHellStory=(()=>{
       if(t>=32.4){
         const f=ease(t,32.4,37);
         gate(224,98,round(39+44*f),ice);
+        SilentRebirth.passage(p,t,lite);
         for(let j=0;j<9;j++){
           const u=224+cos(j*5+t*.14)*(175-130*f),v=107+sin(j*3+t*.2)*62;
           line(u,v,224,98,'#83e4e99e');star(u,v,2,gold);
@@ -282,6 +286,7 @@ const SilentHellStory=(()=>{
         }
       }
       // The new mantle opens beyond the former six wings and folds for flight.
+      fade(1-ease(t,39.4,41.9),()=>{
       if(t>25){
         const f=ease(t,25,29.8)*(1-.85*ease(t,32,36));
         for(const d of [-1,1])for(let j=0;j<15;j++){
@@ -300,6 +305,7 @@ const SilentHellStory=(()=>{
         }
       }
       hero(x,y,t<25?{form:6,rot:100}:{divine:true,spread:up});
+      });
       if(t>=28.2&&t<32.4)text('B Á N   T H Ầ N',224,209,gold,17);
       if(t>42.6)fade(ease(t,42.6,44.45),()=>box(0,0,448,252,'#fffee5'));
     }

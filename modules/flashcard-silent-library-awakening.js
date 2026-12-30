@@ -1,4 +1,4 @@
-/* Ascended Archivist and Chapter III spell choreography. Pure rendering. */
+/* Chapter III • Archivist body, staff, scarf and hand poses. */
 const SilentAwakening=(()=>{
   'use strict';
   const {sin,cos,PI,min,max,round,abs}=Math;
@@ -12,7 +12,8 @@ const SilentAwakening=(()=>{
     const hurt=!still&&(!hit||e?.backlash)&&impact>=0?clamp(1-impact/.56):0;
     const weak=b.hearts===1,down=b.lost||!b.hearts&&impact>.26;
     const fire=!still&&hit&&impact<.23&&!last;
-    const thrust=fire?sin(PI*clamp(dt/(e.contact+.23))):0;
+    const windup=fire?clamp(dt/e.contact):0;
+    const thrust=fire?(windup<.26?-windup*1.8:windup<.67?-.47+(windup-.26)*3.58:1-clamp(impact/.23)):0;
     const y=round(g+sin(t*3)+(down?9:weak?3:0));
     const u=round(x-hurt*10+thrust*8);
     const bright=s.skin>=4,[base,mid,shade,aqua]=SilentAscension.palettes[s.skin||0];
@@ -21,7 +22,7 @@ const SilentAwakening=(()=>{
     function onBody(){
       p.on(c,()=>{
         c.translate(u,y);
-        const wind=round(sin(t*3)*3);
+        const wind=round(sin(t*3)*3-thrust*7);
         const dragging=weak||down;
         box(-11,-8,10,8,ink);box(4,-8,11,8,ink);
         box(-10,-4,8,2,amber);box(6,-4,7,2,gold);
@@ -77,102 +78,5 @@ const SilentAwakening=(()=>{
       poly(white,a,h,a+cos(t*5)*9,h-7,a,h-4);
     }
   }
-  function spell(p,c,s){
-    const {t,dt,event:e,impact,j,hit,x,y,hx,ground,lite,b}=s;
-    const {line,poly,star,box,ring,glow,gem,oval,text}=p;
-    const {circle,sword}=SilentSkills;
-    const bolt=SilentLibraryEffects.bolt;
-    if(s.cast>.2&&!s.kill&&b.asking){
-      circle(p,x,y,round(12+s.cast*8),-t*3,pink);
-    }
-    if(!e||impact>.95||e.kind==='eternal')return;
-    const f=clamp(dt/e.contact),u=hx+28,v=ground-38;
-    const a=u+(x-u)*f,h=v+(y-v)*f;
-    const col=e.power?gold:e.reflect?pink:e.fast?ivory:aqua;
-    if(hit&&impact<.1){
-      if(e.kind==='ink'){
-        circle(p,a,h,11,t*3,aqua);oval(a,h,5,5,'#398be1');star(a,h,3,white);
-      }else if(e.kind==='rune'){
-        for(let i=0;i<3;i++)circle(p,u+i*18,v,11+i*4,t*4+i,aqua,.85);
-        line(u,v,a,h,aqua,2);star(a,h,6,white);
-      }else if(e.kind==='pierce'){
-        for(let i=-1;i<=1;i++)line(u,v+i*6,a,h+i*2,i?gold:white,i?2:4);
-        bolt(p,u,v,a,h,t,aqua);star(a,h,12,gold);
-      }else if(e.kind==='barrage'){
-        for(let i=0;i<6;i++){
-          const k=clamp(f*1.5-i*.09),q=x-100*(1-k)+sin(i*3)*40,m=65+(y-65)*k;
-          if(k<=0||k>=1)continue;
-          line(q-35,m-56,q,m,'#ff703d',5);line(q-28,m-51,q,m,gold,3);gem(q,m,7,ivory);
-          text(e.letters[i%e.letters.length],q,m+4,white,9);
-        }
-      }else if(e.kind==='blade'){
-        sword(p,x-89+116*f*f,86+(y-64)*f*f,72,60,10,gold);
-        for(let i=0;i<6;i++)line(x-83+i*9,max(16,y-83),x-42+i*8,max(10,y-89)+i*6,ivory);
-      }else if(e.kind==='genesis'){
-        circle(p,x,y,round(12+f*64),-t*4,pink);
-        glow(x,y,85,gold,.9);star(x,y,round(8+44*f),white);
-        for(let i=0;i<12;i++)star(x+cos(i+t)*90*(1-f),y+sin(i+t)*80*(1-f),3,gold);
-      }else if(j===0){
-        for(let i=0;i<9;i++){
-          const q=a-7*i,w=h+sin(i+t*20)*4;
-          ring(q,w,3+i,3+i*2,i%2?gold:aqua);line(q,w-2,q+11,w,white,3);
-        }
-      }else if(j===1){
-        for(const d of [-1,1]){
-          const k=clamp((f-.19)*1.3),m=u+k*176,n=v+d*(1-k)*44-k*35;
-          const color=d>0?aqua:gold;
-          oval(m-5,n,11,13,ink);ring(m-5,n,12,14,color);
-          poly(color,m-10,n+9,m+4,n+10,m-6,n+25,m-34,n+23);
-          box(m-6,n,3,3,color);box(m+1,n,3,3,color);
-          sword(p,m+18,n+d*56,69,68*d,8,color);
-        }
-      }else if(j===2){
-        for(let i=0;i<3;i++){
-          const q=149+i*73,m=64+sin(i*4)*21;
-          if(i<2)line(q,m,q+73,64+sin((i+1)*4)*21,gold);
-          star(q,m,7,pink);text(b.words.slice(-3)[i]?.slice(0,12)||'✧',q,m-12,white,11);
-        }
-        for(let i=0;i<9;i++)sword(p,213+i*15+44*f,94+69*f-abs(i-4)*8,18,42,4,iceColor(i));
-      }else{
-        p.book(u+24,v-39,30);circle(p,x,y,round(65-48*f),t*4,gold);
-        bolt(p,u,v-38,x,y,t,gold);sword(p,x,82+(y-82)*f,0,58,9,white);
-      }
-      if(e.kind!=='barrage')SilentSkills.glyphs(p,s,u,v,x,y,f,white,i=>-26+sin(i*4)*10);
-    }
-    if((!hit||e.backlash)&&impact<.22){
-      const k=e.backlash?clamp((dt-.24)/.27):f;
-      const q=x+(hx-x)*k,d=y+(v-y)*k;
-      if(j===0){
-        for(let i=0;i<34;i++){
-          const r=i/34;
-          oval(q+(x-q)*r,d+(y-d)*r+23*sin(r*PI),5+round(r*6),7,sea);
-          box(q+(x-q)*r,d+(y-d)*r+23*sin(r*PI)-4,4,3,aqua);
-        }
-      }else if(j===1){
-        for(const sign of [-1,1]){
-          const m=d+sign*51*(1-k);
-          line(x,128+sign*41,q,m,sign>0?aqua:gold,5);star(q,m,11,white);
-        }
-      }else if(j===2){
-        for(let i=0;i<4;i++)ring(q+13*i,d,9+i*2,32+i*9,pink);
-        text('♫',q,d,white,23);
-      }else{
-        circle(p,q,d,24,t*6,pink);oval(q,d,16,16,ink);bolt(p,x,y,q,d,t,pink);
-      }
-    }
-    if(impact<0)return;
-    const m=hit?x:hx,n=hit?y:v,color=hit?col:'#ff7888';
-    if(impact<.25){
-      const r=round(7+impact*(e.reflect?280:176));
-      ring(m,n,r,r,color);star(m,n,round(23-impact*83),white);
-      if(!lite)glow(m,n,48,color,.64);
-    }
-    for(let i=0;i<(lite?6:e.power?37:22);i++){
-      const z=m+cos(i*7)*impact*(71+5*i),o=n+sin(i*7)*impact*120+82*impact*impact;
-      if(o>210||o<8||z<9||z>p.width-9)continue;
-      if(i%4)box(z,o,3,2,i%2?color:white);else gem(z,o,3,color);
-    }
-  }
-  function iceColor(i){return i%2?gold:aqua}
-  return {hero,spell};
+  return {hero};
 })();

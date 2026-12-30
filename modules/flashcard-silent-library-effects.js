@@ -55,9 +55,13 @@ const SilentLibraryEffects=(()=>{
   function combat(p,c,s){
     const {b,t,dt,impact,event:e,still,lite,hit,kill,tier,hx,ground:g,level}=s;
     if(s.entry<1)SilentCinematics.intro(p,c,s);
-    if(kill)SilentCinematics.defeat(p,c,s);
+    if(kill&&level!==7)SilentCinematics.defeat(p,c,s);
     SilentAscension.draw(p,c,s,SilentHero.draw);
     if(still)return;
+    if(level>=4&&level<8){
+      SilentSpellcraftII.cast(p,c,s);
+      return;
+    }
     if(level<4){
       SilentSpellcraft.cast(p,s);
       if(e&&impact>=0&&impact<.82){

@@ -55,7 +55,7 @@ const SilentLibraryArt = (() => {
     const xs=new Int32Array(64);
     function poly(color,...p) {
       const col=parse(color);
-      const direct=level>=8&&level<18&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&
+      const direct=level>=4&&level<18&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&
         Number.isInteger(c.x)&&Number.isInteger(c.y);
       let lo=Infinity,hi=-Infinity;
       for(let i=1;i<p.length;i+=2){lo=Math.min(lo,p[i]); hi=Math.max(hi,p[i])}
@@ -84,7 +84,7 @@ const SilentLibraryArt = (() => {
     // Reuse their integer span widths and skip the general transformed path.
     const discs=[];
     function oval(x,y,w,h,color) {
-      if(level>=8&&level<12&&w===h&&Number.isInteger(w)&&w>0&&w<=32&&
+      if(level>=4&&level<12&&w===h&&Number.isInteger(w)&&w>0&&w<=32&&
         color.length<=7&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&
         Number.isInteger(c.x)&&Number.isInteger(c.y)){
         const u=c.x+round(x),v=c.y+round(y);
