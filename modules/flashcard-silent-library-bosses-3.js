@@ -8,13 +8,17 @@ const SilentBeasts=(()=>{
   const pearl=[night,'#633756','#bd7060','#ffc778','#fff4cf'];
   const moon=[night,'#291a55','#5141a3','#557dea','#a2faff'];
   // A tapered spine with articulated scales. Layer strokes from the silhouette inward.
-  function spine(p,pts,pal,scales=false){
+  const taper=[1,.89,.7,.39,.14];
+  function spine(p,pts,pal,scales=false,compact=false){
     for(let j=0;j<pal.length;j++){
-      const k=[1,.89,.7,.39,.14][j];
+      const k=taper[j];
       for(let i=0;i<pts.length;i++){
-        const [x,y,r]=pts[i],w=max(1,round(r*k));
+        const point=pts[i],r=point[2],w=max(1,round(r*k));
         if(r<3&&j>2)continue;
-        p.oval(x,y-r*j*.17,w,w,pal[j]);
+        // Dense rings of scales overlap heavily on the reduced 0.67× twins.
+        // Preserve the outline, tips, highlights and all moving scale marks.
+        if(compact&&i%2&&w>=6&&j>0)continue;
+        p.oval(point[0],point[1]-r*j*.17,w,w,pal[j]);
       }
     }
     if(scales)for(let i=1;i<pts.length-1;i+=3){
@@ -180,7 +184,7 @@ const SilentBeasts=(()=>{
           line(a,h,q,z,light,2);
         }
       }
-      spine(p,body,pal,true);
+      spine(p,body,pal,true,s.lite);
       for(let i=3;i<74;i+=5){
         const [m,n,r]=body[i],glint=sin(wave*2-i*.23);
         const accent=rage&&i%2?(id?gold:aqua):light;
@@ -238,7 +242,17 @@ const SilentBeasts=(()=>{
       const x=-55+glide*21-(id===s.b.target?6:0);
       const y=s.phase===2?-5:((id?1:-1)*(34-pause*8)+sin(w*2)*5);
       c.save();
-      if(s.shift&&s.shift<.405&&!health[id])c.globalAlpha=1-pause*.84;
+      // Composite the vanishing twin once. Repeated translucent strokes on
+      // overlapping scales otherwise make its silhouette nearly opaque.
+      if(pause&&!health[id]){
+        const ghost=s.ghost;
+        ghost.clear();
+        p.on(ghost,()=>{ghost.translate(208,152);dragon(p,ghost,s,id,x,y)});
+        c.globalAlpha=1-pause*.84;
+        c.blit(ghost,-208,-152);
+        c.restore();
+        continue;
+      }
       if(s.phase===2){
         const fire=id?gold:aqua;
         for(let k=0;k<2;k++){

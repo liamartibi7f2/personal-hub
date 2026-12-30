@@ -11,7 +11,7 @@ const SilentDepthScenes=(()=>{
     const hold=clamp(1-(impact-.12)/.62)*min(stop,max(0,impact));
     const t=still?0:time/1000-hold;
     const shift=b.morph&&!still?clamp(dt*1000/event.sceneMs):0;
-    const phase=shift&&shift<.405?event.form:b.phase;
+    const phase=b.morph&&!still&&shift<.405?event.form:b.phase;
     const entry=still?1:b.entry??1;
     const death=kill?(still?1:clamp(dt*1000/SilentDeep.levels[j].end)):0;
     const kick=still||impact<0?0:clamp(1-(impact-hold)/.32)**2;
@@ -43,8 +43,6 @@ const SilentDepthScenes=(()=>{
     }
     if(shift){
       const f=sin(shift*PI);
-      box(-4,0,456,252,'rgba(6,4,30,'+f*.78+')');
-      glow(x,119,162,j===2?pink:gold,f*.9);
       for(let i=0;i<(lite?10:45);i++){
         const a=i*2.4+t*.19,r=24+100*((i*.371+t*.94)%1);
         line(x+cos(a)*r,119+sin(a)*r,x+cos(a)*(r+52*f),119+sin(a)*(r+52*f),i%3?gold:white);
@@ -136,7 +134,7 @@ const SilentDepthScenes=(()=>{
     if(m>.27&&m<.7){
       debris(p,s,k,j===3?(e.form===1?'chain':'shard'):'star');
       const w=round(max(0,1-abs(m-.405)*9)*33);
-      if(w>0){box(x-w,0,2*w,226,color);box(x-w*.49,0,w,226,white);glow(x,111,98,white,.76)}
+      SilentWorlds.fracture(p,x,w,color,s.lite,j===1?.54:j===2?-.54:0);
     }
     if(h>0&&h<1)for(let i=0;i<3;i++)ring(x,128,round(h*(124-i*16)),round(h*(99-i*15)),i?color:white);
     if(m>.46){

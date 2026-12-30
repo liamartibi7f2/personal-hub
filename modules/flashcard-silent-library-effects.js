@@ -58,6 +58,16 @@ const SilentLibraryEffects=(()=>{
     if(kill)SilentCinematics.defeat(p,c,s);
     SilentAscension.draw(p,c,s,SilentHero.draw);
     if(still)return;
+    if(level<4){
+      SilentSpellcraft.cast(p,s);
+      if(e&&impact>=0&&impact<.82){
+        SilentLiving.impact(p,s);
+        if(!hit&&e.lostCombo>=3)for(let j=0;j<9;j++)
+          p.text('✧',hx+sin(j*5)*28,g-19+impact*35,ice,7);
+        feedback(p,s);
+      }
+      return;
+    }
     if((b.warn||b.counter||s.cast>.2)&&!kill&&b.asking&&dt>.62){
       const u=s.x-23,v=s.y+10;
       p.ring(u,v,9,9,s.accent);p.star(u,v,round(3+sin(t*6)*2),s.accent);

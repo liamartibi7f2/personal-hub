@@ -2,93 +2,18 @@
 const SilentHell=(()=>{
   'use strict';
   const {sin,cos,round,min,max,PI,abs}=Math;
-  const clamp=x=>max(0,min(1,x)),ink='#100b1d',slate='#312037',red='#fd4056',ice='#73ffea',gold='#ffc163',white='#fff5cf';
+  const clamp=x=>max(0,min(1,x)),ink='#100b1d',red='#fd4056',ice='#73ffea',gold='#ffc163',white='#fff5cf';
   const colors=['#fc6530','#5edfd2','#fa9c53','#ff4560','#ff892e','#da91ff'];
   function create(p,c,i){
     const {poly,box,line,oval,gem,ring,star,glow}=p;
-    const col=colors[i],bg=p.layer(448,252);
-    let seed=143+i*103;
-    const rnd=n=>(seed=seed*16807%2147483647)%n;
-    p.on(bg,()=>{
-      bg.sky(210,[[0,'#0b091b'],[.49,['#63304b','#1c3e51','#402240','#591938','#75303a','#352058'][i]],
-        [1,['#f68545','#648e82','#ae4e2a','#ad2949','#ffba42','#b65466'][i]]]);
-      glow(184,98,105,col,.42);
-      for(let j=0;j<100;j++)box(rnd(448),rnd(154),1,1,'#ffe9bc85');
-      if(i===5){
-        for(let j=0;j<9;j++){
-          ring(185,95,38+j*3,38+j*3,j%2?'#e6ad7370':'#de89ec4f');
-        }
-        for(let j=0;j<12;j++){
-          const a=j*PI/6;
-          gem(185+cos(a)*48,95+sin(a)*48,5,gold);
-        }
-        oval(185,95,37,37,ink);
-        poly('#ab5773',148,95,172,82,201,82,222,95,199,106,171,106);
-        oval(185,95,10,14,gold);oval(185,95,3,14,ink);
-      }else{
-      const moon=i===3?53:31;
-      oval(184,96,moon+2,moon+2,ink);oval(184,95,moon,moon,i===3?red:col);
-      if(i!==3)oval(196,89,moon-3,moon-4,'#34152f');
-      for(let j=0;j<23;j++)box(118+rnd(125),59+rnd(65),8+rnd(48),1+rnd(3),'#1c0e2f50');
-      }
-      for(let j=0;j<3;j++)for(let k=0;k<28;k++){
-        const x=k*18-14,y=123+rnd(39)+j*19;
-        const rock=['#582b497a','#361e37ba','#211329'][j];
-        poly(rock,x-28,211,x+12,y-24,x+14,y,x+36,y+13,x+56,211);
-        if(i===4||i===0)line(x+11,y-22,x+7,y+3,'#ff935354');
-        else {box(x,y-33,14,65,rock);poly(rock,x-4,y-31,x+7,y-61,x+17,y-31)}
-      }
-      if(i===1)for(let j=0;j<19;j++){
-        const x=j*25,y=158+rnd(37);
-        box(x,y,7,44,ink);box(x-6,y+7,19,4,ink);line(x,y,x+6,y,col);
-        oval(x+9,198,6,6,'#b78b79');box(x+5,196,3,3,ink);box(x+11,196,3,3,ink);
-      }
-      if(i===2)for(let j=0;j<6;j++){
-        const x=29+73*j,y=54+rnd(57);
-        SilentFallen.chain(p,x,0,x,y,round(y/5),0,'#9e634d',0);
-        for(let k=-2;k<=2;k++)line(x,y,x+k*6,y+19,ink,3);
-        for(let k=-2;k<=2;k++)box(x+k*6,y+19,3,29,ink);
-        box(x-12,y+46,27,5,ink);gem(x,y+25,4,gold);
-      }
-      if(i===5)for(let j=0;j<14;j++){
-        const x=102+j*9,y=143+j*5;
-        box(x,y,173,6,ink);box(x,y,164,1,'#935672');
-        box(x,y,10,3,gold);
-      }
-      if(i===3||i===5)for(const x of [18,92,267,375,425]){
-        box(x-13,0,26,207,ink);box(x-9,0,9,206,slate);
-        for(let j=0;j<5;j++){
-          const y=9+j*43;box(x-14,y,28,5,'#56344d');box(x-13,y,25,1,'#ad635d');gem(x,y+13,4,col);
-        }
-        for(const d of [-1,1])for(let k=0;k<4;k++)line(x,87+k*7,x+53*d,12+k*7,ink,4);
-      }
-      if(i===4)for(const x of [46,179,344]){
-        poly(ink,x-62,199,x-12,93,x+13,96,x+77,205);
-        for(let j=-2;j<=2;j++){
-          const u=x+j*9;
-          line(x+j*6,96,u,122,red,4);line(u,122,u+13,151,gold,2);line(u+13,151,u-5,188,red,2);
-        }
-      }
-      for(let j=0;j<3;j++)for(let k=0;k<14;k++){
-        const x=k*37-18*(j%2),y=207+14*j;
-        box(x,y,37,15,ink);box(x+1,y+1,35,11,slate);box(x,y,36,1,'#ae6257');
-        for(let q=0;q<6;q++)box(x+rnd(33),y+2+rnd(9),1+rnd(5),2,'#1f1627');
-      }
-      for(let j=0;j<19;j++){
-        const x=j*26;
-        poly(ink,x-15,252,x,229+rnd(12),x+8,245,x+22,252);dotAsh(x,236,j);
-      }
-      function dotAsh(x,y,j){if(j%3===0)gem(x,y,3,col)}
-      ring(78,210,47,9,'#95434d');ring(78,210,39,6,col);
-    });
-    bg.opaque=true;
+    const col=colors[i],world=SilentWorlds.create(p,c,i+12);
     return function draw(time,ratio,charge,e,still,lite,b){
       if(b.film!=null)return SilentHellStory.paint(p,c,b.film,time,lite||still);
       const dt=e?(time-e.at)/1000:99,impact=dt-(e?.contact||0),hit=!!e?.ok;
       const entry=b.entry??1,kill=ratio===0,t=still?0:time/1000;
       const death=kill?(still?1:clamp((dt-e.contact)/(SilentHellMatch.levels[i].end/1000-e.contact))):0;
       const shift=!still&&b.morph?clamp(dt*1000/e.sceneMs):0;
-      const phase=shift&&shift<.4?e.form:b.phase;
+      const phase=b.morph&&!still&&shift<.4?e.form:b.phase;
       const unfold=shift?SilentLiving.ease((shift-.39)/.43):SilentLiving.ease((entry-.13)/.6);
       const shock=still||impact<0?0:clamp(1-impact/.33)**2;
       const attack=still||hit?0:clamp(1-abs(dt-.38)*5);
@@ -98,10 +23,10 @@ const SilentHell=(()=>{
       const a={t,phase,cast,hit:hit?shock:0,attack,death,entry,unfold,lite,b};
       const s={level:i+12,x:anchor-7,y:[171,135,130,107,129,116][i],event:e,dt,impact,hit,t,lite};
       const shake=lite?0:round(2*shock*sin(t*68));
-      c.save();if(shake)box(0,0,448,252,ink);c.translate(shake,0);c.blit(bg,0,0);
+      c.save();if(shake)box(0,0,448,252,ink);c.translate(shake,0);
+      const scene={...s,phase,shift,still,b};
+      world.backdrop(scene);
       if(phase>1){
-        box(-3,0,454,205,i===3?'#b5083157':'#eb3c1c27');
-        if(i===3)ring(184,96,56,56,gold);
         if(i===1)for(let j=0;j<9;j++){
           const u=24+j*48,h=187-(j*17+t*22)%95;
           glow(u,h,9,ice,.45);line(u,h,u+sin(t*4+j)*3,h+9,ice,2);
@@ -116,7 +41,8 @@ const SilentHell=(()=>{
         if(i===4&&phase>1&&j%5===0)line(u,222-v,u-10,241-v,gold,2);
         else box(u,v,1+j%2,2,j%3?col:gold);
       }
-      if(i===3)for(let j=0;j<3;j++)gem(160+j*23,94,6,j<b.seal?white:ink);
+      world.combat(scene);
+      if(i===3)for(let j=0;j<3;j++)gem(151+j*23,phase===1?107:76,6,j<b.seal?white:ink);
       oval(anchor,209,i===0?42:70,6,ink);
       if(b.block)SilentFallen.chain(p,x-62,189,x+54,154,23,t,gold,0);
       const rise=round((1-unfold)*(shift?12:i===3?-72:56));
@@ -147,7 +73,7 @@ const SilentHell=(()=>{
             }
           }
           const w=round(32*clamp(1-abs(f-.4)*6));
-          if(w)box(x-w,34,2*w,178,'#fff0c396');
+          SilentWorlds.fracture(p,x,w,col,lite,[.68,-.45,0,.38,-.7,phase===3?0:.53][i]);
           ring(x,129,round(q*121),round(q*82),gold);
           p.fade(min(clamp(f*5),clamp((1-f)*5)),()=>{
             box(78,12,292,31,'#0f071edf');p.text(e.scene.toUpperCase(),224,33,white,15);

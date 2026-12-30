@@ -1,7 +1,7 @@
 /* One mixer per mounted battle. The encoded bank is local and loaded with the app. */
 const SilentAudio=(()=>{
   'use strict';
-  const tracks=[4,4.5,5,6,5,5.5,5.5,7,5,6,6,8,4,4,4,4,4,4];
+  const tracks=[4,4.5,5,6,5,5.5,5.5,7,5,6,6,8,4,4,4,4,4,4,5,5,5,5,5,5];
   const storage='hub_fc_sl_mix_v1';
   const controls={master:['Tổng âm lượng',70],music:['Nhạc mở màn',60],magic:['Kỹ năng',75],
     boss:['Tiếng boss',65],air:['Môi trường',20],ui:['Giao diện',30]};
@@ -59,7 +59,7 @@ const SilentAudio=(()=>{
       }catch{ctx?.close().catch(()=>{});ctx=null}
     }
     function load(key){
-      const encoded=SilentAudioBank[key]||((typeof SilentHellAudio!=='undefined')&&SilentHellAudio[key]);
+      const encoded=SilentAudioBank[key]||((typeof SilentHellAudio!=='undefined')&&SilentHellAudio[key])||(typeof SilentWarAudio!=='undefined'&&SilentWarAudio[key]);
       if(!ctx||disposed||!encoded)return Promise.resolve();
       if(!loads.has(key)){
         const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));

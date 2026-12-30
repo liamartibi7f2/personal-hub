@@ -31,15 +31,32 @@ const SilentLibraryArt = (() => {
       c.rect(round(x),round(y),round(w),round(h),parse(color));
     }
     function dot(x,y,color){box(x,y,1,1,color)}
+    // Write fully opaque, unscaled strokes directly when safely inside the surface.
+    function stroke(x,y,u,v,n,size,col){
+      const {x:ox,y:oy,data,width}=c;
+      const dx=u-x,dy=v-y;
+      for(let j=0;j<=n;j++){
+        let offset=(oy+round(y+dy*j/n))*width+ox+round(x+dx*j/n);
+        if(size===1)data[offset]=col;
+        else for(let h=0;h<size;h++,offset+=width)for(let k=0;k<size;k++)data[offset+k]=col;
+      }
+    }
     function line(x,y,u,v,color,size=1) {
       const n=Math.max(1,Math.ceil(Math.max(abs(u-x),abs(y-v))));
       const col=parse(color);
+      if(c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&Number.isInteger(size)&&
+          Number.isInteger(c.x)&&Number.isInteger(c.y)&&Math.min(x,u)+c.x>=0&&Math.min(y,v)+c.y>=0&&
+          Math.max(x,u)+c.x+size<=c.width&&Math.max(y,v)+c.y+size<=c.bottom){
+        stroke(x,y,u,v,n,size,col);return;
+      }
       for(let i=0;i<=n;i++)c.rect(round(x+(u-x)*i/n),round(y+(v-y)*i/n),size,size,col);
     }
     // Scanline fill avoids subpixel seams on sloping edges.
     const xs=new Int32Array(64);
     function poly(color,...p) {
       const col=parse(color);
+      const direct=level>=8&&level<18&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&
+        Number.isInteger(c.x)&&Number.isInteger(c.y);
       let lo=Infinity,hi=-Infinity;
       for(let i=1;i<p.length;i+=2){lo=Math.min(lo,p[i]); hi=Math.max(hi,p[i])}
       for(let y=Math.ceil(lo);y<=hi;y++){
@@ -52,10 +69,34 @@ const SilentLibraryArt = (() => {
           while(k>0&&xs[k-1]>x){xs[k]=xs[k-1];k--}
           xs[k]=x;
         }
-        for(let k=0;k+1<count;k+=2)c.rect(xs[k],y,xs[k+1]-xs[k]+1,1,col);
+        if(direct){
+          const v=c.y+y;
+          if(v<0||v>=c.bottom)continue;
+          const row=v*c.width;
+          for(let k=0;k+1<count;k+=2){
+            const l=Math.max(0,c.x+xs[k]),r=Math.min(c.width,c.x+xs[k+1]+1);
+            if(l<r)c.data.fill(col,row+l,row+r);
+          }
+        }else for(let k=0;k+1<count;k+=2)c.rect(xs[k],y,xs[k+1]-xs[k]+1,1,col);
       }
     }
+    // Adjacent dragon scales repeatedly stamp the same small pixel discs.
+    // Reuse their integer span widths and skip the general transformed path.
+    const discs=[];
     function oval(x,y,w,h,color) {
+      if(level>=8&&level<12&&w===h&&Number.isInteger(w)&&w>0&&w<=32&&
+        color.length<=7&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&
+        Number.isInteger(c.x)&&Number.isInteger(c.y)){
+        const u=c.x+round(x),v=c.y+round(y);
+        if(u>=w&&v>=w&&u+w<c.width&&v+w<c.bottom){
+          const spans=discs[w]??=Array.from({length:w*2+1},(_,k)=>round(w*sqrt(1-(k-w)**2/(w*w))));
+          const col=parse(color);
+          for(let k=0,row=(v-w)*c.width+u;k<spans.length;k++,row+=c.width){
+            c.data.fill(col,row-spans[k],row+spans[k]+1);
+          }
+          return;
+        }
+      }
       for(let i=-h;i<=h;i++){
         const r=round(w*sqrt(1-i*i/(h*h)));
         box(x-r,y+i,2*r+1,1,color);
@@ -74,6 +115,12 @@ const SilentLibraryArt = (() => {
     }
     function ring(x,y,r,h,col){
       const color=parse(col);
+      if(c.globalAlpha===1&&c.sx===1&&c.sy===1&&col.length<=7&&Number.isInteger(c.x)&&Number.isInteger(c.y)&&
+          x+c.x>=r&&y+c.y>=h&&x+c.x+r<c.width-1&&y+c.y+h<c.bottom-1){
+        const {x:ox,y:oy,data,width}=c;
+        for(let i=0;i<r*7;i++)data[(oy+round(y+sin(i/r)*h))*width+ox+round(x+cos(i/r)*r)]=color;
+        return;
+      }
       for(let i=0;i<r*7;i++)c.rect(round(x+cos(i/r)*r),round(y+sin(i/r)*h),1,1,color);
     }
     function shelf(x,y,w,rows){
@@ -463,6 +510,11 @@ const SilentLibraryArt = (() => {
     }
     const pen={fade,width:main.width,height:main.height,layer,on,box,dot,line,poly,oval,glow,star,gem,ring,book,text};
     c=main;
+    if(level>=18){
+      if(!portrait)return SilentRealm.create(pen,main,level-18);
+      SilentWarBoss.draw(pen,main,level-18,192,318,{t:.7,phase:1,cast:0,hit:0,attack:0,unfold:1,lite:true,b:{},portrait:true});
+      return;
+    }
     if(level>=12){
       if(!portrait)return SilentHell.create(pen,main,level-12);
       SilentInfernalBoss.draw(pen,main,level-12,main.width/2,main.height*.84,
@@ -484,24 +536,21 @@ const SilentLibraryArt = (() => {
       return;
     }
     if(level>=4)return SilentCitadel.create(pen,main,level);
+    const scenery=SilentScenery.archive(pen,bg,level);
     // Time is supplied by the game clock, never by independent effect timers.
     return function draw(time,ratio,charge,event,still,lite,info={}){
       const s=SilentLibraryEffects.sample(level,time,ratio,charge,event,still,lite,info);
+      SilentSpellcraft.pose(s);
       const {t,cast,shake,entry}=s;
       pose=s.pose=SilentLiving.pose(s);
       kick=s.hit?s.kick:0;death=s.death;attack=s.strike;
       c=main;c.save();if(shake)box(0,0,320,180,ink);c.translate(shake,0);c.blit(bg,0,0);
-      if(!lite&&!still){
-        const dust=level===1&&info.freezeAt!=null?Math.min(t,info.freezeAt):t;
-        for(let i=0;i<42;i++){
-          const x=(i*79+sin(dust+i)*5)%320,y=142-(i*47+dust*(3+i%5))%131;
-          if(sin(i+t*2)>.8)star(x,y,1,page);else dot(x,y,'#fbcb9299');
-        }
-      }
+      scenery(s);
       for(const [x,y] of candles){
         const d=round(sin(t*7+x));
         line(x,y-2,x+d,y-6-d,gold,2);box(x,y-4,1,3,paper);
       }
+      SilentSpellcraft.under(pen,s);
       const bx=238+round(s.recoil-attack*12);
       const by=99+round(sin(t*2)*3+death*(level===2?55:14));
       oval(66,149,19,3,ink);
@@ -513,13 +562,12 @@ const SilentLibraryArt = (() => {
         on(sprite,()=>{sprite.translate(16,16);[worm,owl,spider,monarch][level](t,cast,ratio<.35?2:ratio<.7?1:0)});
         SilentCinematics.show(pen,main,s,sprite,bx-64,by-64);
       }
-      if(!s.kill&&cast>0)ring(190,100,round(5+cast*9),round(5+cast*9),light);
       SilentLibraryEffects.combat(pen,main,s);
       c.restore();
     };
   }
   function portrait(canvas,level,locked){
-    const size=level>=12?[126,180,206,222,276,276][level-12]:level<4?112:level<8?312:358;
+    const size=level>=18?384:level>=12?[126,180,206,222,276,276][level-12]:level<4?112:level<8?312:358;
     const source=document.createElement('canvas');
     source.width=source.height=size;
     create(source,level,true);

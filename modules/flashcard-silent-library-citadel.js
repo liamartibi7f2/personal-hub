@@ -22,9 +22,11 @@ const SilentCitadel = (() => {
   }
   function create(p,c,level){
     const {box,dot,line,poly,oval,glow,ring,star,gem,on,layer}=p;
-    const fx=SilentLibraryEffects;
+    const fx=SilentLibraryEffects,scenery=SilentScenery.ramparts(p,level);
     const boss=layer(384,272),floorLayer=layer(400,225),hills=layer(400,225);
-    const skyLayer=layer(400,225);
+    const skyLayer=layer(400,225),vista=layer(400,225);
+    vista.opaque=true;
+    let lastTick=-1,lastLite;
     skyLayer.opaque=true;
     let seed=41;
     const rand=n=>(seed=seed*16807%2147483647)%n;
@@ -76,6 +78,7 @@ const SilentCitadel = (() => {
         }
         for(const y of [119,129])box(238,y,114,2,front);
       }
+      scenery.terrain(front,rock,edge,peak,cloud,shadow);
     }
     function masonry(){
       for(const x of [0,378]){
@@ -125,24 +128,27 @@ const SilentCitadel = (() => {
         }
         floorLayer.restore();
       }
+      scenery.paving(rock,edge,front,shadow);
     }
-    function backdrop(t,day,e,still,lite){
+    // Distant cloud banks move at most about one pixel per tick. Keep
+    // weather, flags, effects and characters on the full combat frame rate.
+    function skyline(c,s,day,e,key){
+      const {t,lite}=s;
       const k=min(3,floor(day)),f=day-k;
       const sx=179-(day-2)*18,sy=148-45*(day-2);
-      const key=round(day*48)+':'+round(e*32);
       if(key!==last){
         last=key;
         const pack=colors[k].map((a,i)=>'#'+mix(mix(a,colors[k+1][i],f),eclipse[i],e));
         [zenith,sky,horizon,cloud,peak,front,rock,edge]=pack;
         shadow='#'+mix('0c0b20','35213b',day/5);
-        // The sky and halo follow the daylight palette. Rays, stars and clouds
-        // still move on every animation frame, independently of boss HP.
+        // The sky and halo follow the daylight palette.
         skyLayer.sky(150,[[0,zenith],[.59,sky],[1,horizon]]);
         if(day>1.05)skyLayer.glow(sx,sy,109,'#ffad57',.77);
         hills.clear();on(hills,landscape);
         floorLayer.clear();on(floorLayer,masonry);
       }
       c.blit(skyLayer,0,0);
+      scenery.sky(s,day);
       if(day<2.85){
         c.globalAlpha=clamp((2.85-day)*.75);
         for(const [x,y,a] of stars){
@@ -178,7 +184,18 @@ const SilentCitadel = (() => {
       }
       c.globalAlpha=level===5?.9:.54;mist(0,13,level===5?8:1.6);c.globalAlpha=1;
       c.blit(hills,0,0);
-      c.globalAlpha=.83;mist(13,23,3.5);mist(23,32,6);c.globalAlpha=1;
+      c.globalAlpha=level===5?.53:.27;mist(13,23,3.5);mist(23,32,6);c.globalAlpha=1;
+    }
+    function backdrop(s,day,e){
+      const {t,still,lite}=s;
+      const key=round(day*24)*32+round(e*24);
+      const tick=floor(t*(lite?10:15));
+      if(key!==last||tick!==lastTick||lastLite!==lite){
+        on(vista,()=>skyline(vista,s,day,e,key));
+        lastTick=tick;lastLite=lite;
+      }
+      c.blit(vista,0,0);
+      scenery.distance(s,day);
       for(let i=0;i<4;i++){
         const x=110+i*12,y=94-abs(i-2)*4+sin(t+i)*2;
         line(x-3,y+sin(t*4+i)*2,x,y+1,front);line(x,y+1,x+3,y-1,front);
@@ -194,7 +211,7 @@ const SilentCitadel = (() => {
           if(j>6&&j<16)box(x+j,y+12+v-round((5-abs(j-11))*.5),1,5-abs(j-11),'#ffdf8d');
         }
       }
-      c.blit(floorLayer,0,0);
+      c.blit(floorLayer,0,0,1,level===5?104:118);
       if(day<2.8)for(const x of [10,390,136]){
         box(x-1,154,3,23,shadow);box(x-4,153,9,4,rock);box(x-3,153,7,1,edge);
         c.globalAlpha=clamp(2.8-day);glow(x,147,24,'#ff8a38',.64);
@@ -229,7 +246,8 @@ const SilentCitadel = (() => {
       const darken=!still&&event?.transition===2?.12+.88*ramp(impact,0,.55):eclipseProgress;
       const eclipse=level===7?ramp(entry,.12,.38)*(1-fall)*darken:0;
       c.save();if(shake)box(0,0,400,225,'#191628');c.translate(shake,0);
-      backdrop(t,day,eclipse,still,lite);
+      backdrop(s,day,eclipse);
+      scenery.wind(s);
       const drift=round(16*cos(day*PI/4));
       oval(79+drift,188,24,3,'#0c0c2099');
       // Reserve room for the widest attack pose, shake and recoil. Keep feet pinned.
@@ -264,11 +282,6 @@ const SilentCitadel = (() => {
       if(entry<1 && !lite && level!==6)for(let j=0;j<24;j++){
         const f=ramp(entry,.42,.91),u=290+(j%2?1:-1)*(38+j*3)*f;
         box(u,188-70*sin(PI*f)*abs(sin(j)),3,3,j%2?edge:rock);
-      }
-      if(!still&&!lite)for(let i=0;i<32;i++){
-        const u=(i*113+t*8)%410,v=209-(i*73+t*(5+i%11))%162;
-        if(level===6&&i%5===0)star(u,v,1,'#fff9e8');
-        else box(u,v,i%2+1,1,level===7?'#ffb761':edge);
       }
       fx.combat(p,c,s);
       c.restore();

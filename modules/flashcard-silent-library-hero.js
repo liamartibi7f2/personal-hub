@@ -27,12 +27,17 @@ const SilentHero=(()=>{
     const mode=pose(s),down=mode==='defeat',won=mode==='victory';
     const hit=mode==='hurt'?max(0,1-impact*1.68):0;
     const weak=mode==='critical',look=mode==='thinking';
-    const ready=mode==='casting'||mode==='counter',fire=mode==='attacking';
-    const thrust=fire?sin(PI*min(1,dt/(event.contact+.25))):0;
+    const opening=s.level<4;
+    const casting=opening&&event&&(mode==='casting'||mode==='attacking'||mode==='counter');
+    const windup=casting?min(1,dt/event.contact/(event.reflect?.36:.2)):0;
+    const fire=casting?windup===1:mode==='attacking';
+    const ready=!fire&&(mode==='casting'||mode==='counter');
+    const thrust=casting?(fire?1-SilentLiving.ease((impact+.02)/.27):-windup*.56):
+      fire?sin(PI*min(1,dt/(event.contact+.25))):0;
     const bend=down?9:weak?4:look?1:0;
     const gold=n>=5?sun:mint;
     const x=round(hx-hit*8),y=ground;
-    const sway=round(3*sin(4*t)+hit*7+thrust*3);
+    const sway=round(3*sin(4*t)+hit*7+thrust*(opening?8:3));
     p.on(c,()=>{
       c.translate(x,y);
       // Boots, rear hem and wind-blown folds
@@ -70,7 +75,13 @@ const SilentHero=(()=>{
         const hand=round(10+thrust*7-hit*4),lift=round(-16-(ready?9:0)-thrust*7+(won?6:0));
         line(2,-16,hand,lift,ink,5);line(3,-15,hand,lift,sea,3);
         box(hand,lift,4,4,sun);
-        const tipX=hand+(weak?4:fire?16:ready?1:9),tipY=weak?-dy:won?-5:ready?-43:fire?-30:lift-18;
+        if(casting&&fire&&!lite){
+          for(let i=0;i<3;i++){
+            const tail=round(8+thrust*7);
+            line(end-2,hem-i*6,end-tail,hem-i*5-3,mint);
+          }
+        }
+        const tipX=hand+(weak?4:fire?16:ready?1:9),tipY=weak?-dy:won?-5:ready?-43:fire?(opening?-34:-30):lift-18;
         line(hand-1,lift+4,tipX,tipY,ink,3);line(hand,lift+3,tipX,tipY,rim,2);
         if(!weak&&!won){
           const u=round((tipX+hand)/2),v=round((tipY+lift)/2);
@@ -78,6 +89,15 @@ const SilentHero=(()=>{
           line(u,v,tipX,tipY,ivory);
           const power=ready||fire?5:1+min(3,Math.floor((b.typed||0)/2));
           if(!lite)glow(tipX,tipY,6+power*2,gold,.6);
+          if(opening&&mode==='typing'&&!still){
+            const n=min(6,b.typed);
+            for(let j=0;j<n;j++){
+              const a=t*3.5+j*PI/3;
+              const u=tipX+9*cos(a),v=tipY+8*sin(a);
+              if(j===n-1)star(u,v,1,mint);else box(u,v,2,2,sun);
+            }
+            if(n===6&&!lite)ring(tipX,tipY,10,9,mint);
+          }
           star(tipX,tipY,power,gold);
         }
       }
