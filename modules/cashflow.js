@@ -3906,6 +3906,7 @@ function _restoreAIState() {
       <section class="cfg glass-card" id="cfg-goals" aria-labelledby="cfg-title"></section>
 
       <!-- ═══ POCKET DEBT LEDGER ═══ -->
+      <section class="glass-card" id="hub-dot-debt-panel" aria-label="Dot debt ledger"></section>
       <div class="hub-cf-debt-ledger glass-card">
         <div class="hub-cf-debt-header">
           <div class="hub-cf-debt-heading">
@@ -7172,6 +7173,7 @@ function _restoreAIState() {
 
     // Pocket Debt events
     _bindDebtEvents();
+    if (window.HubDotDebt) window.HubDotDebt.mount(_qs("#hub-dot-debt-panel"));
 
     // Listen for global language change events
     window.addEventListener('hubLanguageChanged', function (e) {
