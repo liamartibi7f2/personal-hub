@@ -12,11 +12,14 @@
   let _inactivityTimer = null;
   let _authModalEl    = null;
   let _currentUser    = null;
+  let _authMode = 'login';
+  let _authBusy = false;
 
   // ── Initialise on DOM ready ──
   document.addEventListener('DOMContentLoaded', function () {
     _buildModal();
     _injectLoginButton();
+    _injectPasswordSettings();
     _updateSidebarStatus();
     _startInactivityWatch();
     _listenAuthChanges();
@@ -44,7 +47,7 @@
         '<form class="cyber-auth-form" id="auth-form" novalidate>' +
           '<div class="cyber-field">' +
             '<input type="email" id="auth-email" class="cyber-input" required spellcheck="false" autocomplete="email">' +
-            '<label for="auth-email" class="cyber-label">EMAIL / USERNAME</label>' +
+            '<label for="auth-email" class="cyber-label">EMAIL</label>' +
             '<div class="cyber-input-line"></div>' +
           '</div>' +
           '<div class="cyber-field">' +
@@ -52,7 +55,12 @@
             '<label for="auth-password" class="cyber-label">PASSWORD</label>' +
             '<div class="cyber-input-line"></div>' +
           '</div>' +
-          '<div class="cyber-auth-error" id="auth-error"></div>' +
+          '<div class="cyber-field" id="auth-confirm-field" hidden>' +
+            '<input type="password" id="auth-confirm-password" class="cyber-input" autocomplete="new-password">' +
+            '<label for="auth-confirm-password" class="cyber-label">CONFIRM PASSWORD</label>' +
+            '<div class="cyber-input-line"></div>' +
+          '</div>' +
+          '<div class="cyber-auth-error" id="auth-error" role="status" aria-live="polite"></div>' +
           '<div class="cyber-auth-btns">' +
             '<button type="submit" class="cyber-btn cyber-btn-primary" id="auth-submit">' +
               '<span class="cyber-btn-text">LOGIN</span>' +
@@ -62,7 +70,8 @@
               '<span class="cyber-btn-text">CREATE ACCOUNT</span>' +
             '</button>' +
           '</div>' +
-          '<div class="cyber-auth-divider">' +
+          '<button type="button" class="cyber-btn cyber-btn-secondary" id="auth-reset">Forgot password?</button>' +
+          '<div class="cyber-auth-divider" id="auth-divider">' +
             '<span class="cyber-auth-divider-line"></span>' +
             '<span class="cyber-auth-divider-text">OR</span>' +
             '<span class="cyber-auth-divider-line"></span>' +
@@ -80,6 +89,9 @@
       '</div>';
     document.body.appendChild(div);
     _authModalEl = div;
+    var style = document.createElement('style');
+    style.textContent = '#auth-modal [hidden], #hub-password-settings[hidden] { display:none !important; }';
+    document.head.appendChild(style);
 
     // ── Bind modal events ──
     document.getElementById('auth-close').addEventListener('click', _closeModal);
@@ -88,6 +100,7 @@
     });
     document.getElementById('auth-form').addEventListener('submit', _handleSubmit);
     document.getElementById('auth-toggle-mode').addEventListener('click', _toggleMode);
+    document.getElementById('auth-reset').addEventListener('click', _handleReset);
     document.getElementById('btn-google-login').addEventListener('click', _handleGoogleLogin);
   }
 
@@ -161,109 +174,197 @@
   }
 
   // ── Modal open / close ──
-  function _openModal() {
-    if (!_authModalEl) return;
-    document.getElementById('auth-error').textContent = '';
-    document.getElementById('auth-email').value = '';
-    document.getElementById('auth-password').value = '';
-    document.getElementById('auth-submit').querySelector('.cyber-btn-text').textContent = 'LOGIN';
-    document.getElementById('auth-toggle-mode').querySelector('.cyber-btn-text').textContent = 'CREATE ACCOUNT';
-    document.getElementById('btn-google-login').querySelector('.cyber-btn-text').textContent = 'Continue with Google';
-    document.getElementById('btn-google-login').disabled = false;
+  function _el(id) { return document.getElementById(id); }
+  function _hasProvider(user, id) {
+    return !!(user && Array.isArray(user.providerData) && user.providerData.some(function (p) { return p.providerId === id; }));
+  }
+  function _canLink(user) {
+    return !!(user && user.email && user.emailVerified && _hasProvider(user, 'google.com') && !_hasProvider(user, 'password'));
+  }
+  function _injectPasswordSettings() {
+    var body = document.querySelector('#backup-overlay .backup-modal-body');
+    if (!body) return;
+    var section = document.createElement('div');
+    section.id = 'hub-password-settings';
+    section.className = 'backup-section';
+    section.hidden = true;
+    section.innerHTML = '<h4 class="backup-section-title">Account security</h4>' +
+      '<p class="backup-section-desc">Use the same Hub OS account with Google or a separate Hub OS password. No new account is created.</p>' +
+      '<button type="button" class="backup-action-btn" id="hub-set-password">Set Hub OS password</button>';
+    body.insertBefore(section, body.firstChild);
+    _el('hub-set-password').addEventListener('click', function () {
+      var user = firebase.auth().currentUser;
+      if (!_canLink(user)) return;
+      var close = _el('btn-backup-close');
+      if (close) close.click();
+      _openModal('link');
+    });
+    _refreshPasswordSettings(firebase.auth().currentUser);
+  }
+  function _refreshPasswordSettings(user) {
+    var section = _el('hub-password-settings');
+    if (section) section.hidden = !_canLink(user);
+  }
+  function _setMode(mode) {
+    _authMode = mode;
+    var link = mode === 'link';
+    var register = mode === 'register';
+    var email = _el('auth-email');
+    var password = _el('auth-password');
+    email.readOnly = link;
+    password.autocomplete = link || register ? 'new-password' : 'current-password';
+    _el('auth-confirm-field').hidden = !link;
+    _el('auth-confirm-password').value = '';
+    _el('auth-toggle-mode').hidden = link;
+    _el('auth-reset').hidden = register || link;
+    _el('auth-divider').hidden = link;
+    _el('btn-google-login').hidden = link;
+    _el('auth-submit').querySelector('.cyber-btn-text').textContent =
+      link ? 'LINK PASSWORD' : register ? 'REGISTER' : 'LOGIN';
+    _el('auth-toggle-mode').querySelector('.cyber-btn-text').textContent =
+      register ? 'ALREADY HAVE AN ACCOUNT' : 'CREATE ACCOUNT';
+    _authModalEl.querySelector('.cyber-auth-title').textContent = link ? 'SET HUB OS PASSWORD' : 'SECURE ACCESS';
+    _authModalEl.querySelector('.cyber-auth-sub').textContent = link
+      ? 'Create a separate Hub OS password for this verified Google account. Google sign-in remains available.'
+      : 'Authenticate to enable cloud sync';
+    _el('auth-error').textContent = '';
+  }
+  function _setBusy(busy, action) {
+    _authBusy = busy;
+    ['auth-submit','auth-toggle-mode','auth-reset','btn-google-login','auth-email','auth-password','auth-confirm-password'].forEach(function (id) {
+      _el(id).disabled = busy;
+    });
+    _el('auth-submit').querySelector('.cyber-btn-text').textContent = busy && action === 'submit'
+      ? 'AUTHENTICATING...' : _authMode === 'link' ? 'LINK PASSWORD' : _authMode === 'register' ? 'REGISTER' : 'LOGIN';
+    _el('btn-google-login').querySelector('.cyber-btn-text').textContent = busy && action === 'google'
+      ? 'CONNECTING...' : 'Continue with Google';
+  }
+  function _openModal(mode) {
+    if (!_authModalEl || _authBusy) return;
+    var link = mode === 'link';
+    var user = firebase.auth().currentUser;
+    if (link && !_canLink(user)) return;
+    _setMode(link ? 'link' : 'login');
+    _el('auth-email').value = link ? user.email : '';
+    _el('auth-password').value = '';
+    _setBusy(false);
     _authModalEl.classList.add('cyber-auth-overlay--visible');
-    setTimeout(function () {
-      document.getElementById('auth-email').focus();
-    }, 200);
+    setTimeout(function () { _el(link ? 'auth-password' : 'auth-email').focus(); }, 200);
   }
-
   function _closeModal() {
-    if (!_authModalEl) return;
+    if (!_authModalEl || _authBusy) return;
     _authModalEl.classList.remove('cyber-auth-overlay--visible');
+    _el('auth-password').value = '';
+    _el('auth-confirm-password').value = '';
   }
-
-  // ── Login / Register submit ──
-  var _isRegisterMode = false;
-
   function _toggleMode() {
-    _isRegisterMode = !_isRegisterMode;
-    var submitText = _isRegisterMode ? 'REGISTER' : 'LOGIN';
-    var toggleText = _isRegisterMode ? 'ALREADY HAVE AN ACCOUNT' : 'CREATE ACCOUNT';
-    document.getElementById('auth-submit').querySelector('.cyber-btn-text').textContent = submitText;
-    document.getElementById('auth-toggle-mode').querySelector('.cyber-btn-text').textContent = toggleText;
-    document.getElementById('auth-error').textContent = '';
+    if (_authBusy || _authMode === 'link') return;
+    _setMode(_authMode === 'register' ? 'login' : 'register');
+    _el('auth-password').value = '';
   }
-
-  function _handleSubmit(e) {
+  function _errorMessage(err) {
+    switch (err && err.code) {
+      case 'auth/invalid-email': return 'Enter a valid email address.';
+      case 'auth/operation-not-allowed': return 'Email/password sign-in is disabled in Firebase. The project owner needs to enable it.';
+      case 'auth/invalid-login-credentials':
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found': return 'Email or password is incorrect. If you use Google, sign in with Google, then use Settings > Set Hub OS password. Otherwise use Forgot password.';
+      case 'auth/email-already-in-use':
+      case 'auth/credential-already-in-use':
+      case 'auth/account-exists-with-different-credential': return 'This sign-in method is already associated with an account. Use the original login method; accounts were not merged.';
+      case 'auth/provider-already-linked': return 'A password is already linked. Use Forgot password to reset it.';
+      case 'auth/weak-password': return 'Choose a stronger password that meets the configured password policy.';
+      case 'auth/too-many-requests': return 'Too many attempts. Wait before trying again.';
+      case 'auth/network-request-failed': return 'Connection failed. Check your internet and retry.';
+      case 'auth/popup-blocked': return 'Allow the Google sign-in popup and try again.';
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request': return 'Google verification cancelled. No password was changed.';
+      case 'auth/user-mismatch':
+      case 'auth/requires-recent-login': return 'Verify the same Google account again before linking a password.';
+      default: return 'Authentication failed. Try again or use your original sign-in method.';
+    }
+  }
+  function _validEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  }
+  async function _handleSubmit(e) {
     e.preventDefault();
-    var email    = document.getElementById('auth-email').value.trim();
-    var password = document.getElementById('auth-password').value;
-    var errorEl  = document.getElementById('auth-error');
+    if (_authBusy) return;
+    var email = _el('auth-email').value.trim();
+    var password = _el('auth-password').value;
+    var errorEl = _el('auth-error');
     errorEl.textContent = '';
-
-    if (!email || !password) {
-      errorEl.textContent = 'Fill in both fields';
-      return;
+    if (!_validEmail(email)) { errorEl.textContent = 'Enter a valid email address.'; return; }
+    if (!password) { errorEl.textContent = 'Enter your password.'; return; }
+    if (_authMode !== 'login' && password.length < 6) {
+      errorEl.textContent = 'Password must be at least 6 characters.'; return;
     }
-    if (password.length < 6) {
-      errorEl.textContent = 'Password must be at least 6 characters';
-      return;
+    if (_authMode === 'link' && password !== _el('auth-confirm-password').value) {
+      errorEl.textContent = 'Passwords do not match.'; return;
     }
-
-    var submitBtn = document.getElementById('auth-submit');
-    submitBtn.disabled = true;
-    submitBtn.querySelector('.cyber-btn-text').textContent = 'AUTHENTICATING...';
-
-    var promise = _isRegisterMode
-      ? firebase.auth().createUserWithEmailAndPassword(email, password)
-      : firebase.auth().signInWithEmailAndPassword(email, password);
-
-    promise
-      .then(function () {
-        // ── HARD RELOAD: force page reload so all modules re-initialise ──
-        // Clearing localStorage before reload ensures the fresh start
-        // won't be polluted by stale local data.
-        try { localStorage.removeItem('hub_notes'); } catch (_) {}
-        window.location.reload();
-      })
-      .catch(function (err) {
-        errorEl.textContent = err.message;
-      })
-      .finally(function () {
-        // Only re-enable button if we are NOT reloading (error path)
-        // If there's no error and reload is imminent, this is moot.
-        if (!firebase.auth().currentUser) {
-          submitBtn.disabled = false;
-          submitBtn.querySelector('.cyber-btn-text').textContent = _isRegisterMode ? 'REGISTER' : 'LOGIN';
+    var mode = _authMode;
+    _setBusy(true, 'submit');
+    try {
+      var auth = firebase.auth();
+      if (mode === 'link') {
+        var user = auth.currentUser;
+        if (!_canLink(user) || user.email !== email) throw { code: 'auth/user-mismatch' };
+        var uid = user.uid;
+        // Verify ownership first; never create a new UID or merge accounts.
+        await user.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider());
+        if (auth.currentUser && auth.currentUser.uid === uid && _canLink(auth.currentUser)) {
+          await auth.currentUser.linkWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, password));
+        } else {
+          throw { code: 'auth/user-mismatch' };
         }
-      });
+        _refreshPasswordSettings(auth.currentUser);
+        _el('auth-password').value = '';
+        _el('auth-confirm-password').value = '';
+        errorEl.textContent = 'Password linked. You can still sign in with Google.';
+        return;
+      }
+      if (mode === 'register') await auth.createUserWithEmailAndPassword(email, password);
+      else await auth.signInWithEmailAndPassword(email, password);
+      try { localStorage.removeItem('hub_notes'); } catch (_) {}
+      window.location.reload();
+    } catch (err) {
+      errorEl.textContent = _errorMessage(err);
+    } finally {
+      _setBusy(false);
+    }
   }
-
-  // ── Google Sign-In ──
-  function _handleGoogleLogin() {
-    var errorEl  = document.getElementById('auth-error');
-    var googleBtn = document.getElementById('btn-google-login');
+  async function _handleReset() {
+    if (_authBusy || _authMode !== 'login') return;
+    var email = _el('auth-email').value.trim();
+    var errorEl = _el('auth-error');
+    if (!_validEmail(email)) { errorEl.textContent = 'Enter your email address first.'; return; }
+    _setBusy(true, 'reset');
+    try {
+      await firebase.auth().sendPasswordResetEmail(email);
+      errorEl.textContent = 'If a password account exists, check your email for a reset link. Google users can set a Hub OS password after signing in.';
+    } catch (err) {
+      errorEl.textContent = err && err.code === 'auth/user-not-found'
+        ? 'If a password account exists, check your email for a reset link.'
+        : _errorMessage(err);
+    } finally {
+      _setBusy(false);
+    }
+  }
+  async function _handleGoogleLogin() {
+    if (_authBusy || _authMode === 'link') return;
+    var errorEl = _el('auth-error');
     errorEl.textContent = '';
-    googleBtn.disabled = true;
-    googleBtn.querySelector('.cyber-btn-text').textContent = 'CONNECTING...';
-
-    HubDB.loginWithGoogle()
-      .then(function () {
-        // ── HARD RELOAD: force page reload so all modules re-initialise ──
-        try { localStorage.removeItem('hub_notes'); } catch (_) {}
-        window.location.reload();
-      })
-      .catch(function (err) {
-        if (err.code !== 'auth/popup-closed-by-user') {
-          errorEl.textContent = err.message;
-        }
-      })
-      .finally(function () {
-        // Only re-enable button if we are NOT reloading (error path)
-        if (!firebase.auth().currentUser) {
-          googleBtn.disabled = false;
-          googleBtn.querySelector('.cyber-btn-text').textContent = 'Continue with Google';
-        }
-      });
+    _setBusy(true, 'google');
+    try {
+      await HubDB.loginWithGoogle();
+      try { localStorage.removeItem('hub_notes'); } catch (_) {}
+      window.location.reload();
+    } catch (err) {
+      if (err && err.code !== 'auth/popup-closed-by-user') errorEl.textContent = _errorMessage(err);
+    } finally {
+      _setBusy(false);
+    }
   }
 
   // ── Logout ──
@@ -355,6 +456,7 @@
   function _listenAuthChanges() {
     firebase.auth().onAuthStateChanged(function (user) {
       _currentUser = user;
+      _refreshPasswordSettings(user);
       _updateSidebarStatus();
 
       var loginBtn    = document.getElementById('btn-auth-login');
