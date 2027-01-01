@@ -36,7 +36,7 @@ const timeManagementModule = (function () {
   const HABIT_GRACE     = 1;     // habit series: free skips per calendar week (Mon-Sun) before its own streak resets
   const RM_MAX_DAYS     = 365;   // roadmap: longest plan (a year)
   const RM_DOW          = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];   // [Date.getDay(), label], Monday first
-  const RM_DURS         = [15, 30, 45, 60, 90, 120, 150, 180, 240];   // quick session lengths (minutes)
+  const RM_DURS         = [15, 30, 45, 60, 90, 120, 180];   // quick session lengths (minutes)
   const RM_ACTIVE_KEY   = 'hub_tm_rm_active';   // which roadmap the strip shows, per device
   const RM_KEY          = 'hub_tm_rm_open';   // roadmap strip expanded? ('0' = collapsed), per device
   const HABIT_WINDOW    = 30;    // habit series: "recent" success rate looks at this many days
@@ -1106,18 +1106,18 @@ const timeManagementModule = (function () {
         '<div class="hub-tm-dialog hub-tm-dialog--rm" role="dialog" aria-modal="true" aria-labelledby="hub-tm-rm-heading">' +
           '<div class="hub-tm-dialog-head hub-tm-sb-head">' +
             '<span class="hub-tm-sb-badge">' + ICON.road + '</span>' +
-            '<div class="hub-tm-sb-headtext"><h3 class="hub-tm-dialog-title" id="hub-tm-rm-heading">Roadmap</h3><p class="hub-tm-sb-sub">Plan a multi-day path and follow it day by day</p></div>' +
+            '<div class="hub-tm-sb-headtext"><h3 class="hub-tm-dialog-title" id="hub-tm-rm-heading">Roadmap</h3></div>' +
             '<button type="button" class="hub-tm-dialog-close" data-close aria-label="Close">&times;</button>' +
           '</div>' +
           '<div class="hub-tm-sb-body">' +
             '<div class="hub-tm-sb-pane hub-tm-sb-controls">' +
-              '<section class="hub-tm-sb-sec"><h4 class="hub-tm-sb-h"><i>1</i>Basics</h4>' +
+              '<section class="hub-tm-sb-sec"><h4 class="hub-tm-sb-h">Basics</h4>' +
                 '<div class="hub-tm-field"><label for="tm-rm-name">Name</label><input type="text" class="hub-tm-input" id="tm-rm-name" maxlength="60" placeholder="e.g. 30 days · Civil Law" autocomplete="off"></div>' +
                 '<div class="hub-tm-field"><span class="hub-tm-rm-flab">Tag for the blocks</span><div class="hub-tm-sb-tags hub-tm-rm-tags" id="tm-rm-tags" role="group" aria-label="Tag for the blocks"></div><input type="hidden" id="tm-rm-tag" value="study"></div>' +
               '</section>' +
               '<section class="hub-tm-sb-sec">' +
                 '<div class="hub-tm-sb-hrow">' +
-                  '<h4 class="hub-tm-sb-h"><i>2</i>Calendar</h4>' +
+                  '<h4 class="hub-tm-sb-h">Calendar</h4>' +
                   '<div class="hub-tm-sb-chips hub-tm-rm-pres" id="tm-rm-dowp" role="group" aria-label="Study day presets">' +
                     '<button type="button" data-rm-dowp="all" aria-pressed="false">Every day</button><button type="button" data-rm-dowp="wk" aria-pressed="false">Weekdays</button><button type="button" data-rm-dowp="we" aria-pressed="false">Weekends</button>' +
                   '</div>' +
@@ -1130,9 +1130,9 @@ const timeManagementModule = (function () {
                   RM_DOW.map(function (d) { return '<label class="hub-tm-day-check"><input type="checkbox" data-dow="' + d[0] + '" checked><span>' + d[1] + '</span></label>'; }).join('') +
                 '</div></fieldset>' +
                 '<div class="hub-tm-rm-skipbar" id="tm-rm-skipbar" hidden><span id="tm-rm-skip-txt"></span><button type="button" class="hub-tm-rm-link" id="tm-rm-skip-clear">Clear rest days</button></div>' +
-                '<p class="hub-tm-hint">Study days map Day 1, Day 2… in order.</p>' +
+                ''+
               '</section>' +
-              '<section class="hub-tm-sb-sec"><h4 class="hub-tm-sb-h"><i>3</i>Daily session</h4>' +
+              '<section class="hub-tm-sb-sec"><h4 class="hub-tm-sb-h">Daily session</h4>' +
                 '<div class="hub-tm-rm-pair">' +
                   '<div class="hub-tm-field"><label for="tm-rm-time">Starts at</label><input type="time" class="hub-tm-input" id="tm-rm-time" value="19:30"></div>' +
                   '<div class="hub-tm-field"><label for="tm-rm-dur-num">Length (min)</label><input type="number" class="hub-tm-input" id="tm-rm-dur-num" min="15" max="480" step="5" value="120"></div>' +
@@ -1150,7 +1150,7 @@ const timeManagementModule = (function () {
                   '<button type="button" role="tab" id="tm-rm-tab-edit" aria-controls="tm-rm-pane-edit" aria-selected="true">Edit</button>' +
                   '<button type="button" role="tab" id="tm-rm-tab-preview" aria-controls="tm-rm-pane-preview" aria-selected="false" tabindex="-1">Preview</button>' +
                   '<button type="button" role="tab" id="tm-rm-tab-ai" aria-controls="tm-rm-pane-ai" aria-selected="false" tabindex="-1">AI prompt</button>' +
-                  '<button type="button" role="tab" id="tm-rm-tab-io" aria-controls="tm-rm-pane-io" aria-selected="false" tabindex="-1">Import · Export</button>' +
+                  '<button type="button" role="tab" id="tm-rm-tab-io" aria-controls="tm-rm-pane-io" aria-selected="false" tabindex="-1">Files</button>' +
                 '</div></div>' +
               '<div class="hub-tm-rm-panes">' +
                 '<section class="hub-tm-rm-pane" id="tm-rm-pane-edit" role="tabpanel" aria-labelledby="tm-rm-tab-edit">' +
@@ -1165,15 +1165,23 @@ const timeManagementModule = (function () {
                 '</section>' +
                 '<section class="hub-tm-rm-pane" id="tm-rm-pane-preview" role="tabpanel" aria-labelledby="tm-rm-tab-preview" hidden><div id="tm-rm-preview"></div></section>' +
                 '<section class="hub-tm-rm-pane" id="tm-rm-pane-ai" role="tabpanel" aria-labelledby="tm-rm-tab-ai" hidden>' +
-                  '<p class="hub-tm-rm-lead">Let any AI draft the plan, then paste its answer into the Edit tab.</p>' +
-                  '<ol class="hub-tm-rm-steps"><li><b>Describe</b> what you need below.</li><li><b>Copy</b> the prompt into ChatGPT, Claude or Gemini and add your syllabus at the end.</li><li><b>Paste</b> the answer into the Edit tab. Phases, times and tasks are recognised for you.</li></ol>' +
+                  '' +
                   '<div class="hub-tm-field"><label for="tm-rm-ai-topic">Subject</label><input type="text" class="hub-tm-input" id="tm-rm-ai-topic" maxlength="120" placeholder="e.g. Civil Law: contracts, or Daily English dictation" autocomplete="off"></div>' +
                   '<div class="hub-tm-field"><label for="tm-rm-ai-extra">Extra requirements <em class="hub-tm-sb-opt">optional</em></label><textarea class="hub-tm-input hub-tm-rm-ai-extra" id="tm-rm-ai-extra" rows="3" maxlength="600" placeholder="e.g. 15 min a day in phases 1-2 and 30 min in phases 3-4; Sundays at 11:30"></textarea></div>' +
                   '<div class="hub-tm-rm-trio">' +
                     '<div class="hub-tm-field"><label for="tm-rm-ai-days">Days</label><input type="number" class="hub-tm-input" id="tm-rm-ai-days" min="1" max="365" value="30"></div>' +
-                    '<div class="hub-tm-field"><label for="tm-rm-ai-phases">Phases</label><input type="number" class="hub-tm-input" id="tm-rm-ai-phases" min="1" max="40" value="5"></div>' +
-                    '<div class="hub-tm-field"><label for="tm-rm-ai-lang">Language</label><select class="hub-tm-input" id="tm-rm-ai-lang"><option value="Vietnamese">Tiếng Việt</option><option value="English">English</option></select></div>' +
+                    '<div class="hub-tm-field"><label for="tm-rm-ai-phases">Phases</label><input type="number" class="hub-tm-input" id="tm-rm-ai-phases" min="1" max="40" value="5" placeholder="Auto"></div>' +
+                    '<div class="hub-tm-field"><label for="tm-rm-ai-lang">Language</label><select class="hub-tm-input" id="tm-rm-ai-lang"><option value="Vietnamese">Tiếng Việt</option><option value="English">English</option><option value="Japanese">日本語</option><option value="Chinese">中文</option><option value="Korean">한국어</option><option value="French">Français</option></select></div>' +
                   '</div>' +
+                  '<fieldset class="hub-tm-rm-rules"><legend>Output rules</legend>' +
+                    '<div class="hub-tm-rm-trio">' +
+                      '<div class="hub-tm-field"><label for="tm-rm-ai-tasks">Checklist items per day</label><input type="number" class="hub-tm-input" id="tm-rm-ai-tasks" min="0" max="10" value="3"></div>' +
+                      '<div class="hub-tm-field"><label for="tm-rm-ai-mode">Count is</label><select class="hub-tm-input" id="tm-rm-ai-mode"><option value="exact">Exactly</option><option value="max">At most</option></select></div>' +
+                      '<div class="hub-tm-field"><label for="tm-rm-ai-title">Title length (max)</label><input type="number" class="hub-tm-input" id="tm-rm-ai-title" min="20" max="100" value="80"></div>' +
+                    '</div>' +
+                    '<label class="hub-tm-rm-opt"><input type="checkbox" id="tm-rm-ai-review" checked><span>End each phase with a review day</span></label>' +
+                    '<label class="hub-tm-rm-opt"><input type="checkbox" id="tm-rm-ai-final" checked><span>Make the last phase a final practice test</span></label>' +
+                  '</fieldset>' +
                   '<details class="hub-tm-rm-det"><summary>Show the prompt that will be copied</summary><textarea class="hub-tm-input hub-tm-rm-promptview" id="tm-rm-prompt-view" rows="9" readonly aria-label="Prompt"></textarea></details>' +
                   '<div class="hub-tm-rm-actrow"><button type="button" class="hub-tm-btn hub-tm-btn--primary" id="tm-rm-ai-copy">Copy prompt</button></div>' +
                 '</section>' +
@@ -5788,7 +5796,7 @@ const timeManagementModule = (function () {
       const tk = _rmTimeTokens(parts[0].replace(/^(?:day|ngày)?\s*\d{1,3}\s*[.:)]\s+/i, ''));
       if (!tk.t) { out.errors.push('Line ' + (li + 1) + ': a day needs a title before the first “|”.'); return; }
       if (!cur) { cur = { name: 'Phase 1', from: 1, to: 0 }; out.phases.push(cur); }
-      const day = { t: tk.t.slice(0, 100), ck: parts.slice(1).filter(Boolean).slice(0, 10).map(function (t) { return t.slice(0, 200); }) };
+      const day = { t: tk.t.slice(0, 100), ck: parts.slice(1).filter(Boolean).slice(0, CK_MAX).map(function (t) { return t.slice(0, 200); }) };
       if (tk.s !== undefined) day.s = tk.s;
       if (tk.d !== undefined) day.d = tk.d;
       out.days.push(day);
@@ -5827,7 +5835,7 @@ const timeManagementModule = (function () {
   function _rmFromJson(o) {
     if (!o || typeof o !== 'object' || !Array.isArray(o.days) || !o.days.length) return null;
     const days = o.days.slice(0, RM_MAX_DAYS).map(function (d) {
-      const x = { t: String((d && (d.t || d.title)) || '').slice(0, 100), ck: (Array.isArray(d && (d.ck || d.checklist)) ? (d.ck || d.checklist) : []).map(function (c) { return String(c).slice(0, 200); }).filter(Boolean).slice(0, 10) };
+      const x = { t: String((d && (d.t || d.title)) || '').slice(0, 100), ck: (Array.isArray(d && (d.ck || d.checklist)) ? (d.ck || d.checklist) : []).map(function (c) { return String(c).slice(0, 200); }).filter(Boolean).slice(0, CK_MAX) };
       if (d && Number.isFinite(+d.s) && d.s !== null && d.s !== '') x.s = _clamp(+d.s, 0, DAY_MINS - MIN_DUR);
       if (d && Number.isFinite(+d.d) && d.d !== null && d.d !== '') x.d = _clamp(+d.d, MIN_DUR, 480);
       return x;
@@ -5854,11 +5862,15 @@ const timeManagementModule = (function () {
   /** A self-explanatory prompt for ANY AI: states the task, the three line types with a worked example, the exact phase sizes,
    *  how to express time rules (so the AI never has to guess calendar weekdays) and a final self-check. */
   function _rmPrompt(o) {
-    const N = _clamp(parseInt(o.days, 10) || 30, 1, RM_MAX_DAYS), P = _clamp(parseInt(o.phases, 10) || 4, 1, Math.min(40, N)), lang = o.lang || 'Vietnamese';
-    const split = _rmSplit(N, P), time = /^\d{1,2}:\d{2}$/.test(o.time || '') ? _toTime(_toMins(o.time)) : '', dur = parseInt(o.dur, 10) || 0;
+    const N = _clamp(parseInt(o.days, 10) || 30, 1, RM_MAX_DAYS), P = parseInt(o.phases, 10) > 0 ? _clamp(parseInt(o.phases, 10), 1, Math.min(40, N)) : 0, lang = o.lang || 'Vietnamese';
+    const split = P ? _rmSplit(N, P) : [], K = _clamp(isNaN(parseInt(o.tasks, 10)) ? 3 : parseInt(o.tasks, 10), 0, 10), most = o.mode === 'max';
+    const T = _clamp(parseInt(o.titleMax, 10) || 80, 20, 100), review = o.review !== false, final = o.final !== false;
+    const count = !K ? 'no tasks' : (most ? 'at most ' : 'exactly ') + K + (K === 1 ? ' task' : ' tasks');
+    const ex = function (line) { const p = line.split(' | '); const t = p.slice(1); while (t.length < K) t.push('One more small check ' + (t.length + 1)); return [p[0]].concat(t.slice(0, K)).join(' | '); };
+    const time = /^\d{1,2}:\d{2}$/.test(o.time || '') ? _toTime(_toMins(o.time)) : '', dur = parseInt(o.dur, 10) || 0;
     const L = [
       'TASK',
-      'Create a ' + N + '-day study roadmap' + (o.topic ? ' for: ' + o.topic : '') + '.',
+      'Create a ' + N + '-day roadmap' + (o.topic ? ' for: ' + o.topic : '') + '.',
       'Write every title and task in ' + lang + '.'
     ];
     if (Array.isArray(o.tags) && o.tags.length) {
@@ -5874,15 +5886,17 @@ const timeManagementModule = (function () {
       'PHASE: Phase name',
       '',
       '2) DAY line - one per day, placed directly under its phase:',
-      'Day title | task 1 | task 2 | task 3',
+      ['Day title'].concat(Array.from({ length: K }, function (_, i) { return 'task ' + (i + 1); })).join(' | '),
       '',
       '3) RULE line (optional) - a different start time or length on certain weekdays. Write it before the first PHASE line:',
       '@Sun 11:30',
       '',
       'STRUCTURE',
-      '- ' + P + ' PHASE lines and ' + N + ' DAY lines in total (' + split.map(function (n, i) { return 'phase ' + (i + 1) + ' = ' + n + ' days'; }).join(', ') + ').',
-      '- Each DAY line: a title of at most 80 characters, then exactly 3 short, concrete, checkable tasks, separated by " | ".',
-      '- The last day of every phase is a review day. The last phase is a final synthesis / practice-test phase.',
+      P ? '- ' + P + ' PHASE lines and ' + N + ' DAY lines in total (' + split.map(function (n, i) { return 'phase ' + (i + 1) + ' = ' + n + ' days'; }).join(', ') + ').'
+        : '- ' + N + ' DAY lines in total, grouped into as many phases as makes sense.',
+      '- Each DAY line: a title of at most ' + T + ' characters' + (K ? ', then ' + count + ' (short, concrete, checkable), separated by " | ".' : ' and nothing else (no tasks, no "|").'),
+      (review ? '- The last day of every phase is a review day.' : '- Do not add review days unless my requirements ask for them.'),
+      (final ? '- The last phase is a final synthesis / practice-test phase.' : '- No separate final-test phase is needed.'),
       '- Keep the word PHASE: exactly as written (do not translate it). Never use the characters "|" or "@" inside a title or a task.',
       '',
       'TIME (optional)',
@@ -5896,21 +5910,21 @@ const timeManagementModule = (function () {
       'EXAMPLE (a different subject, only to show the format; your plan must be longer)',
       '@Sun 10:00',
       'PHASE: Chord basics @15m',
-      'Open chords A and D | Play each chord 10 times cleanly | Switch between A and D 20 times | Record a 30 second clip',
-      'Open chords E and G | Play each chord 10 times cleanly | Switch between E and G 20 times | Strum a 4 bar loop',
-      'Review of chord basics | Replay both days without notes | List 3 weak spots | Re-test the weakest chord',
+      ex('Open chords A and D | Play each chord 10 times cleanly | Switch between A and D 20 times | Record a 30 second clip'),
+      ex('Open chords E and G | Play each chord 10 times cleanly | Switch between E and G 20 times | Strum a 4 bar loop'),
+      ex('Review of chord basics | Replay both days without notes | List 3 weak spots | Re-test the weakest chord'),
       'PHASE: First songs @30m',
-      'Song one: verse | Learn the chord order | Play it with a metronome at 60 bpm | Play it twice without stopping',
-      'Song one: chorus | Learn the strumming pattern | Join verse and chorus | Record the full song',
-      'Review of first songs | Play song one from memory | Note 3 places where you slow down | Fix the hardest place 10 times',
+      ex('Song one: verse | Learn the chord order | Play it with a metronome at 60 bpm | Play it twice without stopping'),
+      ex('Song one: chorus | Learn the strumming pattern | Join verse and chorus | Record the full song'),
+      ex('Review of first songs | Play song one from memory | Note 3 places where you slow down | Fix the hardest place 10 times'),
       '',
-      'MY REQUIREMENTS',
+      'MY REQUIREMENTS (if they conflict with the structure rules above, follow my requirements)',
       o.extra ? o.extra : '(none)',
       '',
       'MY SYLLABUS / MATERIALS',
       '[paste your syllabus or materials here, or delete this line]',
       '',
-      'BEFORE YOU ANSWER, CHECK: exactly ' + P + ' PHASE lines, exactly ' + N + ' DAY lines, 3 tasks on every DAY line, every phase ends with a review day, and nothing else in the reply.'
+      'BEFORE YOU ANSWER, CHECK: ' + (P ? 'exactly ' + P + ' PHASE lines, ' : '') + 'exactly ' + N + ' DAY lines, ' + count + ' on every DAY line, and nothing else in the reply.'
     );
     return L.join('\n') + '\n';
   }
@@ -6527,7 +6541,7 @@ const timeManagementModule = (function () {
   }
   function _rmPromptOpts() {
     const tg = _tagById(_el('#tm-rm-tag').value);
-    return { topic: _el('#tm-rm-ai-topic').value.trim(), tags: tg ? [tg.label] : [], extra: _el('#tm-rm-ai-extra').value.trim(), days: _el('#tm-rm-ai-days').value, phases: _el('#tm-rm-ai-phases').value, lang: _el('#tm-rm-ai-lang').value, time: _el('#tm-rm-time').value, dur: _el('#tm-rm-dur').value };
+    return { topic: _el('#tm-rm-ai-topic').value.trim(), tags: tg ? [tg.label] : [], extra: _el('#tm-rm-ai-extra').value.trim(), days: _el('#tm-rm-ai-days').value, phases: _el('#tm-rm-ai-phases').value, lang: _el('#tm-rm-ai-lang').value, tasks: _el('#tm-rm-ai-tasks').value, mode: _el('#tm-rm-ai-mode').value, titleMax: _el('#tm-rm-ai-title').value, review: _el('#tm-rm-ai-review').checked, final: _el('#tm-rm-ai-final').checked, time: _el('#tm-rm-time').value, dur: _el('#tm-rm-dur').value };
   }
   function _rmRefreshPrompt() { _el('#tm-rm-prompt-view').value = _rmPrompt(_rmPromptOpts()); }
   function _rmShowTab(name) {
@@ -6998,6 +7012,15 @@ const timeManagementModule = (function () {
   }
 
   function _bindRoadmap() {
+    const ruleIds = ['tasks', 'mode', 'title', 'review', 'final', 'lang'];
+    let saved = {};
+    try { saved = JSON.parse(_lsGet('hub_tm_rm_rules')) || {}; } catch (_) {}
+    ruleIds.forEach(function (k) {
+      const n = _el('#tm-rm-ai-' + k), box = n.type === 'checkbox';
+      if (saved[k] !== undefined) n[box ? 'checked' : 'value'] = saved[k];
+      n.addEventListener('change', function () { saved[k] = box ? n.checked : n.value; _lsSet('hub_tm_rm_rules', JSON.stringify(saved)); _rmRefreshPrompt(); });
+      n.addEventListener('input', _rmRefreshPrompt);
+    });
     _bindRmLib();
     _el('#tm-btn-roadmap').addEventListener('click', function () { _openRmLib(); });
     _el('#tm-rm-save').addEventListener('click', _rmSave);

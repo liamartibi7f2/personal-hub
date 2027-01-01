@@ -82,7 +82,7 @@ const SilentPossession=(()=>{
         gem(78+cos(j*2.4)*r,open?202-f*64:138+f*64,2,open?blood:ice);
       }
     }
-    SilentFallen.draw(p,c,X,Y,{t,lite,battle:true,rot,control:state,form:b.form,attack:hit?clamp(1-abs(impact+.11)*4):0,
+    SilentFallen.draw(p,c,X,Y,{t,lite,battle:true,reaction:s.reaction,rot,control:state,form:b.form,attack:hit?clamp(1-abs(impact+.11)*4):0,
       divine:b.form===6&&!lost,down:b.lost,hurt:!hit||e?.backlash?shock:0,pairs:lost?1:master&&b.form<6?1:undefined});
     if(b.asking&&b.typed>0&&!still){
       const u=X+23,v=Y-(b.form>=3?50:32),n=min(8,b.typed);

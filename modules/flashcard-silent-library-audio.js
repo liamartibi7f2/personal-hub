@@ -1,15 +1,16 @@
 /* One mixer per mounted battle. The encoded bank is local and loaded with the app. */
 const SilentAudio=(()=>{
   'use strict';
-  const tracks=[4,4.5,5,6,5,5.5,5.5,7,5,6,6,8,4,4,4,4,4,4,5,5,5,5,5,5];
+  const tracks=[4,4.5,5,6,5,5.5,5.5,7,5,6,6,8,4,4,4,4,4,4,5,5,5,5,5,5,8];
   const storage='hub_fc_sl_mix_v1';
-  const controls={master:['Tổng âm lượng',70],music:['Nhạc mở màn',60],magic:['Kỹ năng',75],
+  const controls={master:['Tổng âm lượng',70],music:['Nhạc nền',60],magic:['Kỹ năng',75],
     boss:['Tiếng boss',65],air:['Môi trường',20],ui:['Giao diện',30]};
   const toggles={mute:'Tắt toàn bộ âm thanh',bass:'Giảm âm trầm',quiet:'Học yên tĩnh'};
   function mount(root,signal){
     const panel=root.querySelector('[data-el=mixer]'),button=root.querySelector('[data-do=sound]');
     const prefs={},buses={},playing=new Set(),buffers=new Map(),loads=new Map();
     let ctx,filter,disposed=false,paused=false,startAt=0,epoch=0,round=-1,noise;
+    let movement=0,theme=null,duck;
     let saved={};
     try{saved=JSON.parse(localStorage.getItem(storage))||{}}catch{}
     for(const [key,[,value]] of Object.entries(controls)){
@@ -52,6 +53,8 @@ const SilentAudio=(()=>{
           const bus=buses[key]=ctx.createGain();bus.gain.value=0;
           bus.connect(key==='master'?filter:buses.master);
         }
+        duck=ctx.createGain();
+        duck.connect(buses.music);
         noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
         const data=noise.getChannelData(0);
         for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
@@ -59,10 +62,13 @@ const SilentAudio=(()=>{
       }catch{ctx?.close().catch(()=>{});ctx=null}
     }
     function load(key){
-      const encoded=SilentAudioBank[key]||((typeof SilentHellAudio!=='undefined')&&SilentHellAudio[key])||(typeof SilentWarAudio!=='undefined'&&SilentWarAudio[key]);
+      const encoded=SilentAudioBank[key]||((typeof SilentHellAudio!=='undefined')&&SilentHellAudio[key])||(typeof SilentWarAudio!=='undefined'&&SilentWarAudio[key])||
+        (typeof SilentFinalAudio!=='undefined'&&SilentFinalAudio[key])||
+        (typeof SilentThroneScore!=='undefined'&&SilentThroneScore[key]);
       if(!ctx||disposed||!encoded)return Promise.resolve();
       if(!loads.has(key)){
-        const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+        const raw=atob(encoded),bytes=new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
         loads.set(key,ctx.decodeAudioData(bytes.buffer).then(buf=>{
           if(!disposed)buffers.set(key,buf);
         }).catch(()=>{}));
@@ -75,6 +81,10 @@ const SilentAudio=(()=>{
     }
     function prepare(level){
       clear();round=level;init();
+      if(level===24){
+        load('ending');load('vi_wake');load('vi_gust');load('vi_fracture');
+        for(let i=1;i<=5;i++)load('vi'+i);
+      }
       load('intro'+level);for(const key of SilentAudioEvents.assets)load(key);
     }
     function stop(test){
@@ -83,7 +93,68 @@ const SilentAudio=(()=>{
         playing.delete(v);
       }
     }
-    function clear(){epoch++;stop(()=>true)}
+    function clear(){
+      epoch++;stop(()=>true);movement=0;theme=null;
+      if(duck&&ctx){
+        duck.gain.cancelScheduledValues(ctx.currentTime);
+        duck.gain.setValueAtTime(1,ctx.currentTime);
+      }
+    }
+    // Gameplay owns phase time. Crossfade when the new form is actually
+    // revealed, including skips, checkpoint starts and reduced motion.
+    function score(phase=1){
+      if(!ctx||!duck||round!==24||disposed||phase===movement||!phase)return;
+      movement=phase;
+      const key='vi'+phase,token=epoch;
+      load(key).then(()=>{
+        if(disposed||token!==epoch||movement!==phase||!buffers.has(key))return;
+        const now=ctx.currentTime,src=ctx.createBufferSource(),trim=ctx.createGain();
+        src.buffer=buffers.get(key);src.loop=true;
+        src.connect(trim).connect(duck);
+        const fade=theme ? .94 : .42;
+        if(theme){
+          const old=theme.trim.gain,value=old.value;
+          old.cancelScheduledValues(now);old.setValueAtTime(value,now);
+          old.linearRampToValueAtTime(0,now+fade);
+          theme.source.stop(now+fade+.01);
+        }
+        trim.gain.setValueAtTime(0,now);
+        trim.gain.linearRampToValueAtTime(1.18,now+fade);
+        const voice={source:src,trim,tag:'score',bus:'music'};
+        playing.add(voice);theme=voice;
+        src.onended=()=>{playing.delete(voice);src.disconnect();trim.disconnect()};
+        src.start(now);
+      });
+    }
+    function accent(e){
+      if(!ctx||!duck)return;
+      const g=duck.gain,now=ctx.currentTime;
+      const level=g.value;
+      g.cancelScheduledValues(now);g.setValueAtTime(level,now);
+      if(e.ultimate){
+        // Let the final word arrive in near silence, then leave the cut to steel.
+        g.linearRampToValueAtTime(.88,now+.45);
+        g.linearRampToValueAtTime(1.08,now+6.1);
+        g.linearRampToValueAtTime(.52,now+10.2);
+        g.linearRampToValueAtTime(0,now+13.12);
+        return;
+      }
+      const hit=now+e.contact;
+      g.linearRampToValueAtTime(1,hit-.095);
+      g.linearRampToValueAtTime((e.reflect||!e.ok) ? .49 : .71,hit);
+      g.linearRampToValueAtTime(1,hit+.38);
+      if(e.cataclysm&&e.sceneMs){
+        g.linearRampToValueAtTime(1.05,now+4.5);
+        g.linearRampToValueAtTime(.22,now+6.31);
+        g.linearRampToValueAtTime(1,now+7.74);
+      }
+      if(e.transition&&e.sceneMs){
+        const cut=now+e.sceneMs*.00045;
+        g.setValueAtTime(1,cut-.45);
+        g.linearRampToValueAtTime(.42,cut-.04);
+        g.linearRampToValueAtTime(1,cut+.63);
+      }
+    }
     function emit(bus,key,delay=0,volume=1,rate=1,pan=0,duration=0,tag='event',offset=0,frequency=0){
       const buf=key==='noise'?noise:buffers.get(key);
       if(!ctx||!buf||disposed||paused)return;
@@ -125,8 +196,9 @@ const SilentAudio=(()=>{
       });
       cues(SilentAudioEvents.entrance(round,ms/1000),'intro');
     }
-    function combat(){
+    function combat(phase){
       clear();unlock();if(!ctx)return;
+      if(round===24)score(phase);
       const token=epoch,key=round>=8&&round<12?'depth':'wind';
       load(key).then(()=>{
         if(!disposed&&epoch===token)emit('air',key,0,.85,round<4?.74:round===11?.8:1,0,0,'air');
@@ -134,6 +206,7 @@ const SilentAudio=(()=>{
     }
     function answer(e,kill,lost){
       stop(v=>v.tag==='event');
+      if(round===24)accent(e);
       cues(SilentAudioEvents.action(round,e,kill,lost),'event');
     }
     function ui(){
@@ -145,9 +218,18 @@ const SilentAudio=(()=>{
     function destroy(){
       disposed=true;clear();buffers.clear();loads.clear();ctx?.close().catch(()=>{});ctx=null;
     }
-    function scene(key){unlock();emit('boss',key,0,.76,.8,0,1.85)}
-    return {prepare,intro,combat,answer,scene,pause,resume,clear,ui,destroy,unlock,tracks,
-      cut:()=>stop(v=>v.tag==='event')};
+    function scene(key){
+      unlock();
+      if(key==='ending')return emit('music',key,0,1,1,0,33,'intro');
+      emit('boss',key,0,.76,.8,0,1.85)}
+    return {prepare,intro,combat,score,answer,scene,pause,resume,clear,ui,destroy,unlock,tracks,
+      cut:()=>{
+        stop(v=>v.tag==='event');
+        if(round===24&&duck&&ctx){
+          duck.gain.cancelScheduledValues(ctx.currentTime);
+          duck.gain.setTargetAtTime(1,ctx.currentTime,.04);
+        }
+      }};
   }
   return {mount};
 })();

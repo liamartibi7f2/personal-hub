@@ -10,7 +10,7 @@ const SilentLibrary = (() => {
     {name:'Kình Ngư Bão Tố',count:15,pace:.66,seconds:10.2,intro:2900,place:'Cầu mây',story:'Đúng nhanh giảm 1 điện tích. Đúng thường tăng 1, sai hoặc gợi ý tăng 2. Đủ 5, trả lời trong 70% thời gian để phản sét.'},
     {name:'Bạch Lộc Nhật Kính',count:15,pace:.64,seconds:9.9,intro:3000,place:'Vườn nhật kính',story:'Sau 3 lượt, hai câu dùng chung 85% tổng thời gian. Đúng cả hai gây 300 sát thương, hoặc 150 nếu dùng gợi ý.'},
     {name:'Long Đế Thực Nhật',count:15,pace:.62,seconds:9.6,intro:4200,place:'Đỉnh thiên thành',story:'Phá giáp. Dưới 70% máu, phản lửa sau mỗi 3 lượt. Từ 35%, giải cặp câu liên kết. Đòn không gợi ý mạnh thêm 25%.'}
-  ].concat(SilentDeep.levels,typeof SilentHellMatch==='undefined'?[]:SilentHellMatch.levels,typeof SilentWarMatch==='undefined'?[]:SilentWarMatch.levels);
+  ].concat(SilentDeep.levels,typeof SilentHellMatch==='undefined'?[]:SilentHellMatch.levels,typeof SilentWarMatch==='undefined'?[]:SilentWarMatch.levels,SilentFinalMatch.level);
   const norm = s => s.normalize('NFC').trim().replace(/\s+/gu,' ').toLowerCase();
   const glyphs = s => Array.from(s.normalize('NFC')).filter(x=>/\S/u.test(x));
   const clock = ms => {
@@ -135,10 +135,13 @@ const SilentLibrary = (() => {
     let staticScene=false,match,reserved,introStart,introDuration,perfect;
     const souls=SilentSouls.open(storageKey);
     const war=SilentDivinity.open(storageKey);
-    const story=()=>level>=18?SilentWarStory:SilentHellStory;
-    const journal=()=>level>=18?war:souls;
+    const finale=SilentFinalMatch.open(storageKey);
+    let resumeFrom=1;
+    const story=()=>level===24?SilentFinalStory:level>=18?SilentWarStory:SilentHellStory;
+    const journal=()=>level===24?finale:level>=18?war:souls;
     let film=null;
-    const createMatch=()=>level>=18?SilentWarMatch.encounter(level,total,cleared,
+    const createMatch=()=>level===24?SilentFinalMatch.encounter(
+      pool.filter(q=>q.card.lapses>0||finale.data.misses.includes(q.card.id)||war.data.misses.includes(q.card.id)),resumeFrom):level>=18?SilentWarMatch.encounter(level,total,cleared,
       pool.filter(q=>q.card.lapses>0||war.data.misses.includes(q.card.id)||souls.data.misses.includes(q.card.id))):level<12?encounter(level,total):SilentHellMatch.encounter(level,total,
       Math.max(0,Math.min(6,cleared-12)),souls.data.stats,pool.filter(q=>souls.data.misses.includes(q.card.id)));
     const seenIntros=new Set();
@@ -161,7 +164,7 @@ const SilentLibrary = (() => {
         <canvas width="320" height="180" aria-label="Sân đấu trong thư viện"></canvas>
         <div class="fc-sl-title" data-el="title" hidden></div>
         <div class="v-gauge" hidden>
-          <button data-do="stance" data-iv="1" title="Thần lực · tăng sát thương">↑ Thần tính <b></b><i></i></button>
+          <button data-do="stance" data-iv="1" title="Nén lực · tăng 18% sát thương">↑ Thần tính <b></b><i></i></button>
           <span></span><button data-do="stance" data-iv="-1" title="Feeling · trả tên cho linh hồn">↓ Nhân tính <b></b><i></i></button>
         </div>
         <div class="iv-gauge" hidden>
@@ -227,9 +230,13 @@ const SilentLibrary = (() => {
       el('energy').hidden=state==='ready';
       el('energy').title=SilentEvolution.names[rank]+' · Đúng +1, nhanh hay phản đòn +2, sai −1';
       el('energy').textContent='Tinh lực · '+SilentEvolution.status(b,level);
-      if(level>=18){
+      if(level===24){
+        el('energy').textContent='Phase '+b.phase+'/5 · '+['I','II','III'][b.rank-1];
+        el('energy').title=SilentFinalMatch.forms[b.rank-1];
+        SilentFinalMatch.hud(root,b);
+      }else if(level>=18){
         el('energy').textContent='Phase '+b.phase+'/'+(config.gates.length+1)+' · '+b.rescued+' hồn';
-        el('energy').title='Thần quyền · ↑ Thần lực / ↓ Feeling';
+        el('energy').title='Ẩn danh · ↑ Nén lực / ↓ Feeling';
         SilentDivinity.hud(root,b);
       }else if(level>=12){
         el('energy').textContent=SilentHellMatch.forms[b.form]+' · ◆ '+b.earned+(b.shield?' · Khiên':'');
@@ -245,14 +252,16 @@ const SilentLibrary = (() => {
         el('pair').innerHTML=b.pair.map((value,i)=>'<div class="'+(b.target===i?'aim':'')+'"><span>'+
           (b.target===i?'▸ ':'')+names[i]+' '+value+'</span><b style="width:'+Math.min(100,value*100/(level===9?total/2:450))+'%"></b></div>').join('');
       }
-      el('boss').textContent=level<12?config.name:config.title.split(' · ')[0];
+      el('boss').textContent=level===24||level<12?config.name:config.title.split(' · ')[0];
       el('hp').textContent=hp+' / '+total;
       for(const id of ['trail','bar'])el(id).style.transform='scaleX('+(total?hp/total:0)+')';
       el('clock').textContent=clock(remaining);
     }
     function ready(index){
       cancelAnimationFrame(frame);
-      state='ready'; level=index;config=levels[level];audio.prepare(level);
+      state='ready'; level=index;resumeFrom=1;
+      root.classList.toggle('fc-sl-final',level===24);
+      $('.v-gauge [data-iv="-1"]').title=level===24?'Tăng Nhân tính · cân bằng với Thần tính':'Feeling · trả tên cho linh hồn';config=levels[level];audio.prepare(level);
       root.classList.toggle('fc-sl-hell',level>=12&&level<18);
       root.classList.toggle('fc-sl-war',level>=18);
       $('.v-gauge').hidden=$('.iv-gauge').hidden=true;
@@ -261,7 +270,7 @@ const SilentLibrary = (() => {
       total=hp=count*(config.life||100);hearts=5;elapsed=0;event=null;
       remaining=duration=count*(config.seconds?1000*config.seconds:15000*config.pace);
       match=createMatch();
-      stage.width=level<4?320:level<8?400:level<18?448:576;stage.height=stage.width*9/16;
+      stage.width=level<4?320:level<8?400:level<18?448:level===24?640:576;stage.height=stage.width*9/16;
       root.classList.toggle('fc-sl-deep',level>=8);root.classList.remove('fc-sl-awake');
       root.dataset.skill='';
       root.classList.toggle('fc-sl-outdoor',level>=4);
@@ -282,11 +291,12 @@ const SilentLibrary = (() => {
         }).join('')}</nav></details>`;
       panel.innerHTML=`<div class="fc-sl-intro"><div><p>${config.story}</p>
           <small>${count} từ · ${total} HP · ${Math.round(100*config.pace)}% thời gian · 5 tim · Đánh bằng Enter</small></div>
-          <button data-do="start" class="fc-sl-primary">Vào trận →</button></div>
-        ${level>=18?'<small>↑ Thần lực · ↓ Feeling · Đạt 85 mỗi bên rồi ↓ và đúng không gợi ý để thức tỉnh.</small>':level>=12?'<small class="iv-tip">↑ Mở ấn +18% sát thương · ↓ Trấn −24 ăn mòn · Đạt 75–99 và 3 Tỉnh, bấm ↓ rồi đúng nhanh để làm chủ. 100 sẽ mất kiểm soát.</small>':''}
-        ${path(0,'I · Thư viện cổ')}${path(4,'II · Pháo đài đón bình minh')}${path(8,'III · Vực Thẳm Ký Ức')}${path(12,'IV · Đọa Giới',6)}${path(18,'V · Tiếng chuông thứ mười ba',6)}
-        ${level>=18?war.menu(cleared):level>=12?'<div data-el="forge">'+souls.menu(cleared)+'</div>':''}
+          <button data-do="start" class="fc-sl-primary">${level===24?'Bước vào Tế Đàn':'Vào trận'} →</button></div>
+        ${level===24?'<small>↑ Thần tính · ↓ Nhân tính · Ba lần phá gương, ba lần cân bằng, bốn lần phá mắt. Dùng gợi ý chỉ gây sát thương.</small>':level>=18?'<small>↑ Nén lực · ↓ Feeling · Đủ 85 mỗi bên, chọn ↓ và đúng không gợi ý để đạt Vô Tích.</small>':level>=12?'<small class="iv-tip">↑ Mở ấn +18% sát thương · ↓ Trấn −24 ăn mòn · Đạt 75–99 và 3 Tỉnh, bấm ↓ rồi đúng nhanh để làm chủ. 100 sẽ mất kiểm soát.</small>':''}
+        ${path(0,'I · Thư viện cổ')}${path(4,'II · Pháo đài đón bình minh')}${path(8,'III · Vực Thẳm Ký Ức')}${path(12,'IV · Đọa Giới',6)}${path(18,'V · Tiếng chuông thứ mười ba',6)}${path(24,'VI · Lần Quan Sát Cuối Cùng',1)}
+        ${level===24?finale.menu(cleared):level>=18?war.menu(cleared):level>=12?'<div data-el="forge">'+souls.menu(cleared)+'</div>':''}
         <p class="fc-sl-tips">Đúng nhanh 150 · Đúng 100 · Có gợi ý 50 · Esc tạm dừng</p>`;
+      if(level>=18&&level<24)panel.querySelectorAll('canvas[data-relic]').forEach(SilentDivinity.stamp);
       panel.querySelectorAll('nav canvas').forEach((canvas,i)=>SilentLibraryArt.portrait(canvas,i,i>cleared));
       if(pool.length<8){
         panel.innerHTML=`<h3>Chỉ có ${pool.length}/8 từ hợp lệ</h3>
@@ -316,6 +326,7 @@ const SilentLibrary = (() => {
       $('.fc-sl-controls input').focus({preventScroll:true});
     }
     function begin(){
+      if(level===24&&!finale.data.seen[0])return movie(0,begin);
       if(level===18&&!war.data.seen[0])return movie(0,begin);
       if(level===23&&!war.data.seen[3])return movie(3,begin);
       if(level===12&&!souls.data.seen[0])return movie(0,begin);
@@ -329,6 +340,10 @@ const SilentLibrary = (() => {
       correct=attempts=speed=elapsed=0;event=null;
       action('pause').disabled=false;
       match=createMatch();reserved=null;
+      if(level===24&&resumeFrom>1){
+        hp=Math.ceil(total*config.gates[resumeFrom-2]);
+        remaining=duration*(resumeFrom===3?.65:.3);
+      }
       root.dataset.skill='';
       perfect=true;
       introDuration=seenIntros.has(level)?750:audio.tracks[level]*1000;
@@ -336,7 +351,7 @@ const SilentLibrary = (() => {
       seenIntros.add(level);
       if(!stillMode()){
         state='intro';root.dataset.state=state;introStart=elapsed;audio.intro(introDuration);
-        panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương ${level<4?'I':level<8?'II':level<12?'III':level<18?'IV':'V'} · ${config.place||'Thư viện cổ'}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
+        panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương ${level<4?'I':level<8?'II':level<12?'III':level<18?'IV':level===24?'VI':'V'} · ${config.place||'Thư viện cổ'}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
         el('title').innerHTML=`<small>✦　CẤP ${level+1}　✦</small><b>${config.name}</b><span>${config.title||SilentCinematics.titles[level]}</span>`;
         el('title').hidden=false;
         action('skip').focus({preventScroll:true});
@@ -344,7 +359,7 @@ const SilentLibrary = (() => {
       }else play();
     }
     function play(){
-      audio.combat();
+      audio.combat(match.battle.phase);
       el('title').hidden=true;
       panel.innerHTML=`
         <div class="fc-sl-line"><small data-el="questionNo"></small><b data-el="seconds"></b></div>
@@ -373,6 +388,7 @@ const SilentLibrary = (() => {
       return level>=4?Math.max(4000,ms):ms;
     }
     function next(){
+      if(level===24)audio.score(match.battle.phase);
       state='ask';root.dataset.state=state;
       match.prepare();
       action('scene').hidden=true;
@@ -432,7 +448,8 @@ const SilentLibrary = (() => {
         echoSlot:echo?match.battle.words.lastIndexOf(current.term):-1};
       if(level>=12)match.battle.hearts=hearts;
       event=match.resolve(base,hinted,current.term,hp,total,timeout,current,limit-spent);
-      if(level>=18)war.record(event,current);
+      if(level===24)finale.record(event,current,match.battle);
+      else if(level>=18)war.record(event,current);
       event.before=before;
       event.at=elapsed;event.letters=current.letters.slice(0,40);event.previousRatio=hp/total;
       const {damage}=event;
@@ -448,10 +465,11 @@ const SilentLibrary = (() => {
         hp=Math.max(0,hp-damage);correct++;speed+=spent;
         if(event.heal)hearts=Math.min(5,hearts+1);
         if(event.backlash)hearts--;
+        if(level>=18&&level<24&&!hp)war.complete(level-18,match.battle.rescued);
         if(level>=12&&level<18)souls.record(match.battle,null,!hp,perfect&&hearts===5);
         if(level===7&&event.transition)event.scene=event.transition===2?'Hắc Nhật Giáng Lâm':'Diệt Thế Long Thần';
-        const morph=level>=7&&event.transition&&!stillMode()&&hp&&hearts;
-        const label=event.name+(event.break?' · Vỡ giáp!':event.paired?' · Liên kết hoàn tất!':'');
+        const morph=level>=7&&(event.transition||event.cataclysm)&&!stillMode()&&hp&&hearts;
+        const label=event.name+(event.break?(level>=18?[' · Chân Danh',' · Vỡ giáp!','',' · Vỡ gương',' · Mở khóa',' · Đứt neo'][level-18]:' · Vỡ giáp!'):event.paired?' · Liên kết hoàn tất!':'');
         // Reveal the next prompt immediately. First input may cut the recovery short.
         if(hp&&hearts&&!morph)next();
         else if(!hp&&level>=cleared){
@@ -463,13 +481,13 @@ const SilentLibrary = (() => {
         const evolution=event.ascend&&hp?' · '+SilentEvolution.names[event.rank]:'';
         el('message').textContent=label+(damage?'  −'+damage+' HP':'')+warning+evolution;
         state=!hp?'win':!hearts?'miss':morph?'morph':'hit';
-        const recovery=morph?(level===7?3200:level===23?4400:level===11||level===17?3400:2450):!hearts?2000:
-          Math.max(event.transition?1050:510,stillMode()?0:SilentEvolution.duration(event));
+        const recovery=morph?(level===24?event.cataclysm?8500:SilentFinalMatch.shifts[event.transition]:level===7?3200:level===23?4400:level===11||level===17?3400:2450):!hearts?2000:
+          Math.max(level===24&&event.form===5&&!stillMode()?1130:event.transition?1050:510,stillMode()?0:SilentEvolution.duration(event));
         phaseEnd=elapsed+(hp?recovery:(stillMode()?300:event.short?3100:config.end||SilentCinematics.defeatMs[level]));
         if(morph||!hp&&level>=7&&!stillMode()){
           event.sceneMs=phaseEnd-elapsed;
           action('scene').hidden=false;
-          el('questionNo').textContent=morph?'Biến hình · '+event.scene:level>=18?event.name:level===17?'Táng Thế Ma Pháp':level===11?'Vĩnh Hằng Thánh Thư':level===7?'Bình Minh Khởi Nguyên':'Kết liễu';
+          el('questionNo').textContent=morph?(event.cataclysm?'Observed · ':'Biến hình · ')+event.scene:level>=18?event.name:level===17?'Táng Thế Ma Pháp':level===11?'Vĩnh Hằng Thánh Thư':level===7?'Bình Minh Khởi Nguyên':'Kết liễu';
           el('seconds').textContent='';
         }
       }else{
@@ -489,6 +507,7 @@ const SilentLibrary = (() => {
       audio.clear();
       state='result';root.dataset.state=state;
       action('pause').disabled=true;save();
+      if(won&&level===24&&!finale.data.seen[1])return movie(1,()=>summary(true));
       if(won&&[18,20,23].includes(level)){
         const id=level===18?1:level===20?2:4;
         if(!war.data.seen[id])return movie(id,()=>summary(true));
@@ -511,10 +530,10 @@ const SilentLibrary = (() => {
       $('.v-gauge').hidden=$('.iv-gauge').hidden=true;
       const advance=won && level+1<levels.length;
       panel.innerHTML=`<div class="fc-sl-result"><div>
-        <h2>${won?(level===23?'Tông Đô đã gục · 01 / 12':level===17?'Bán Thần · Đã định vị nhân giới':level===11?'Vực thẳm đã được giải phóng!':level===3?'Thư viện đã được giải cứu!':level===7?'Pháo đài đã được giải phóng!':advance?'Chiến thắng!':'Pháo đài đã được giải phóng!'):(hearts?'Hết giờ trận':'Đã hết tim')}</h2>
-        ${level>=18?'<p>'+match.battle.rescued+' linh hồn được cứu'+(won?' · '+SilentWarMatch.spells[level-17]:'')+'</p>':level>=12?'<p>◆ +'+match.battle.earned+' mảnh'+(won?' · '+SilentHellMatch.skills[level-11]:'')+'</p>':''}
+        <h2>${won?(level===24?'Thư Viện Câm Lặng · Hết':level===23?'Tông Đô đã gục · 01 / 12':level===17?'Bán Thần · Đã định vị nhân giới':level===11?'Vực thẳm đã được giải phóng!':level===3?'Thư viện đã được giải cứu!':level===7?'Pháo đài đã được giải phóng!':advance?'Chiến thắng!':'Pháo đài đã được giải phóng!'):(hearts?'Hết giờ trận':'Đã hết tim')}</h2>
+        ${level===24?'<p>'+SilentFinalMatch.forms[match.battle.rank-1]+(won&&match.battle.from===1?' · ◆ Trọn một hành trình':'')+'</p>':level>=18?'<p>'+match.battle.rescued+' linh hồn được cứu'+(won?' · Kỷ vật · '+SilentDivinity.relics[level-18][0]:'')+'</p>':level>=12?'<p>◆ +'+match.battle.earned+' mảnh'+(won?' · '+SilentHellMatch.skills[level-11]:'')+'</p>':''}
         <p>${attempts?Math.round(correct/attempts*100):0}% chính xác (${correct}/${attempts}) · ${correct?(speed/correct/1000).toFixed(1)+' giây/câu đúng':'Chưa có câu đúng'}</p>
-        </div><div class="fc-sl-buttons"><button data-do="retry">Đấu lại</button>
+        </div><div class="fc-sl-buttons">${level===24&&!won?finale.resume():''}<button data-do="retry">Đấu lại</button>
         <button class="fc-sl-primary" data-do="${advance?'advance':'levels'}">${advance?'Cấp '+(level+2)+' →':'Chọn cấp'}</button></div></div>
         <h3>${missed.size?'Từ cần ôn lại':'Không có từ sai'}</h3><ul></ul>`;
       for(const q of missed.values()){
@@ -523,6 +542,7 @@ const SilentLibrary = (() => {
         item.append(b,'  '+(q.card.vietnamese||''));$('ul').append(item);
       }
       hud();paint(true);
+      if(level===24&&won)draw(61500,1,0,null,true,true,{film:1});
       if(level===23&&won)draw(17600,1,0,null,true,true,{film:4});
       if(level===17&&won)draw(30100,1,0,null,true,true,{film:3});
       action(advance?'advance':'retry').focus({preventScroll:true});
@@ -545,6 +565,9 @@ const SilentLibrary = (() => {
       if(state==='intro'){
         if(stillMode()||elapsed-introStart>=introDuration)play();
         return;
+      }
+      if(level===24&&state==='morph'&&elapsed-event.at>=event.sceneMs*.45){
+        audio.score(match.battle.phase);
       }
       if(state==='ask'){
         remaining=Math.max(0,remaining-delta);
@@ -651,7 +674,8 @@ const SilentLibrary = (() => {
         case 'mixClose': mixer.close();break;
         case 'exit': hooks.exit();break;
         case 'level': if(+btn.dataset.index<=cleared){ready(+btn.dataset.index);audio.ui()}break;
-        case 'start': case 'retry': begin();break;
+        case 'checkpoint': if(level===24&&finale.data.checkpoint){resumeFrom=finale.data.checkpoint;begin()}break;
+        case 'start': case 'retry': resumeFrom=1;begin();break;
         case 'skip': if(film)endFilm();else if(state==='intro')play();break;
         case 'film': movie(+btn.dataset.iv,()=>ready(level));break;
         case 'stance': stance(+btn.dataset.iv);break;

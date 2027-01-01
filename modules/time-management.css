@@ -7203,3 +7203,26 @@ body.theme-optimized .hub-tm-rv-col .hub-tm-rv-focus { box-shadow: none; }
 @media (max-width: 600px) {
   #time-management #hub-tm-details-modal .hub-tm-inspector { width: 100%; }
 }
+
+/* ==========================================================================
+   ROADMAP DIALOG · bố cục gọn (chỉ dùng token theme nên đồng bộ cả 5 skin)
+   ========================================================================== */
+#time-management #hub-tm-roadmap-modal .hub-tm-sb-body { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+#time-management #hub-tm-roadmap-modal .hub-tm-sb-controls { gap: 0; }
+#time-management #hub-tm-roadmap-modal .hub-tm-sb-controls .hub-tm-sb-sec { gap: 10px; padding: 14px 0; border-top: 1px solid var(--tm-line); }
+#time-management #hub-tm-roadmap-modal .hub-tm-sb-controls .hub-tm-sb-sec:first-child { padding-top: 0; border-top: 0; }
+#time-management #hub-tm-roadmap-modal .hub-tm-sb-h { text-transform: none; letter-spacing: 0; font-size: 0.86rem; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-flab, #time-management #hub-tm-roadmap-modal #tm-rm-foot-hint, #time-management #hub-tm-roadmap-modal #tm-rm-sess-cap:empty { display: none; }
+#time-management #hub-tm-roadmap-modal .hub-tm-sb-phead { flex-wrap: wrap; gap: 8px; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-pane { gap: 12px; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-pane > * { flex-shrink: 0; }
+#time-management #hub-tm-roadmap-modal #tm-rm-pane-edit > .hub-tm-rm-text { flex: 1 0 220px; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-rules { display: grid; gap: 8px; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--tm-line); border-radius: var(--tm-r); min-width: 0; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-rules legend { padding: 0 6px; font: 700 0.76rem/1.2 var(--tm-font-ui); color: var(--text-primary); }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-opt { display: flex; align-items: center; gap: 8px; font: 500 0.76rem/1.35 var(--tm-font-ui); color: var(--text-secondary); cursor: pointer; }
+#time-management #hub-tm-roadmap-modal .hub-tm-rm-opt input { accent-color: var(--accent-primary); }
+#time-management #hub-tm-roadmap-modal #tm-rm-pane-ai .hub-tm-rm-actrow { position: sticky; bottom: 0; margin-top: auto; padding-top: 8px; background: inherit; }
+@media (max-width: 760px) {
+  #time-management #hub-tm-roadmap-modal .hub-tm-rm-trio { grid-template-columns: 1fr; }
+}

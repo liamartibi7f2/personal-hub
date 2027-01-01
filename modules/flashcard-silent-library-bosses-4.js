@@ -1,7 +1,7 @@
 /* Infernal bestiary. All parts pivot around a fixed ground anchor. */
 const SilentInfernalBoss=(()=>{
   'use strict';
-  const {sin,cos,round,PI,min,max,abs}=Math;
+  const {sin,cos,round,PI,abs}=Math;
   const ink='#0e091b',coal='#24162e',slate='#48304b',edge='#86506a',gold='#ec9e43',sun='#ffdf85',
     fire='#ff5326',red='#ba1a42',blood='#641637',bone='#f3d4a1',white='#fff7cf',ice='#6cfce4',blue='#23748f';
   function draw(p,c,i,x,y,s){
@@ -44,7 +44,7 @@ const SilentInfernalBoss=(()=>{
       line(x,y,m,n,col);line(x-a*2,y-h*2,x+a*2,y+h*2,gold,3);gem(x,y,5,col);
     }
     function hound(){
-      const stride=sin(t*4)*4,low=cast*7+hit*5;
+      const stride=s.motion?.active?sin(t*26)*12:sin(t*4)*4,low=cast*7+hit*5;
       let u=21,v=-28;
       for(let j=0;j<15;j++){
         const a=22+j*2.2,h=-29-j*1.45+sin(t*5-j*.4)*j*.42;
@@ -110,7 +110,7 @@ const SilentInfernalBoss=(()=>{
         });
         gem(0,-4,6,col);
         const lift=rage?unfold:cast*.36;
-        blade(-30-attack*11,31-lift*11,-72+attack*19,67-126*lift+attack*54,9,col);
+        if(!(s.motion?.active&&s.motion.m===1))blade(-30-attack*11,31-lift*11,-72+attack*19,67-126*lift+attack*54,9,col);
         if(b.challenge==='memory')for(let j=0;j<5;j++)skull(-39+cos(j*1.26+t)*23,4+sin(j*1.26+t)*24,6,col);
       });
     }
@@ -244,7 +244,12 @@ const SilentInfernalBoss=(()=>{
     }
     function king(){
       const col=final?sun:rage?'#bb9efa':fire;
-      const h=-81+breath*3+hit*8;
+      const seated=s.motion&&!rage;
+      const h=-81+breath*3+hit*8+(seated?9:0);
+      if(seated)for(const d of [-1,1]){
+        box(37*d-12,-57,24,55,ink);box(37*d-9,-49,18,41,slate);
+        line(37*d,-48,37*d,-7,gold,2);gem(37*d,-50,8,fire);
+      }
       if(final){
         const r=round(78*unfold);
         ring(0,-84,r,r,gold);ring(0,-84,r+3,r+3,blood);
@@ -279,7 +284,10 @@ const SilentInfernalBoss=(()=>{
           poly(k%2?blood:ink,1,-14,26,-13,u+12,75,u,64,u-17,78,4,28);
           line(10,8,u,68,k%2?gold:edge);
         }
-        plate(14,46,13,29,slate,gold);box(5,70,24,8,ink);
+        if(seated){
+          line(9,21,26,32,ink,16);line(26,32,21,63,slate,12);
+          plate(26,32,11,10,coal,gold);box(12,60,22,8,ink);
+        }else {plate(14,46,13,29,slate,gold);box(5,70,24,8,ink)}
         line(23,-11,45,14,ink,14);plate(28,-12,19,16,slate,col);plate(45,14,11,15,coal,gold);
         for(let k=0;k<3;k++)spike(20+k*9,-21,30+k*11,-37-k*4,6,slate,col);
       },a);
@@ -302,7 +310,11 @@ const SilentInfernalBoss=(()=>{
         for(let j=-2;j<=2;j++)spike(j*6,-47,j*9,-62-(j%2?1:8),5,ink,gold);
         line(-12,-39,-3,-35,ink,4);line(-11,-38,-4,-36,ice,2);line(4,-35,12,-40,fire,2);
         gem(0,-51,4,col);
-        blade(-43,15,-94-attack*25,final?-58+attack*84:57-cast*79,10,col);
+        if(seated){
+          const y=14-27*(s.motion.q||0);
+          line(-45,16,-61,y,ink,8);line(-61,y,-72,y-8,bone,3);
+          star(-72,y-8,3+cast*4,'#bc93ff');
+        }else blade(-43,15,-94-attack*25,final?-58+attack*84:57-cast*79,10,col);
         const u=61,v=14+sin(t*3)*7;
         p.book(u,v,20);chain(43,v-4,76,v-5,7,9);gem(u,v,5,col);
         if(final){
@@ -319,7 +331,7 @@ const SilentInfernalBoss=(()=>{
       });
     }
     const pink='#ff92ba';
-    part(x+hit*6-attack*(i===0?38:10),y+(i<2?12:16)*d,()=>{
+    part(x+hit*6-attack*(s.motion&&i===0?0:i===0?38:10),y+(i<2?12:16)*d,()=>{
       [hound,knight,jailer,queen,giant,king][i]();
     });
   }

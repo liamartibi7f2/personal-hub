@@ -53,6 +53,12 @@ const SilentFallen=(()=>{
     p.on(c,()=>{
       c.translate(round(x+attack*6-hurt*5),round(y-rise+hurt*4));
       if(s.down){c.translate(4,6)}
+      if(s.reaction?.land){
+        const f=s.reaction.land;
+        c.translate(0,round(f*8));
+        line(-9,-12,-20*f,-6,night,9);
+        line(-9,-12,-20*f,-6,trim,3);
+      }
       if(pairs)wings(p,0,-31,t,pairs,spread,divine);
       if(divine){
         ring(0,-63,21,5,gold);ring(0,-67,14,4,ice);
@@ -74,6 +80,8 @@ const SilentFallen=(()=>{
       // Sloped hood, torn peak, split mask and asymmetric eyes.
       const h=s.down?7:round(hurt*4+sin(t*2.7));
       const puppet=s.battle&&control<0;
+      const lean=s.reaction?.lean||0;
+      if(lean)c.translate(round(lean),round(Math.abs(lean)*.46));
       c.save();c.translate(puppet?5:0,h+(puppet?6:0));
       poly(night,-14,-29,-19,-41,-14,-50,-24,-60,-10,-56,0,-57,10,-52,15,-37,19,-31,4,-26);
       poly(fabric,-12,-32,-16,-41,-10,-50,-19,-57,-7,-53,0,-54,8,-50,12,-37,15,-33,2,-29);
@@ -105,7 +113,8 @@ const SilentFallen=(()=>{
       }
       line(-12,-31,11,-29,divine?gold:wine,5);line(-7,-30,10,-29,trim);
       gem(2,-24,4,ember);box(2,-26,1,4,night);
-      const u=16+attack*9,v=-13-attack*11;
+      const guard=s.reaction?.guard||0;
+      const u=16+attack*9+guard*6,v=-13-attack*11-guard*16;
       line(6,-24,u,v,night,6);line(7,-23,u,v,trim,3);
       if(s.battle&&rot>=25){
         line(5,-25,10,-21,ember,2);line(10,-21,u,v,ember);
@@ -114,6 +123,15 @@ const SilentFallen=(()=>{
       }
       const tip=form>=3||divine?31:17;
       line(u-4,v+11,u+6,v-tip,night,4);line(u-3,v+11,u+7,v-tip,trim,2);
+      if(s.reaction?.land>.12){
+        const reach=s.reaction.land;
+        line(-8,-24,-19,-19+14*reach,night,7);
+        line(-9,-24,-19,-19+14*reach,trim,4);gem(-19,-19+14*reach,3,bone);
+      }
+      if(guard>.13){
+        line(u-9,v+12,u+19,v-12,night,5);line(u-9,v+12,u+19,v-12,ice,2);
+        star(u+13,v-9,5,white);
+      }
       if(form>=1||divine){
         gem(u+7,v-tip,5,ember);
         for(let i=0;i<7;i++)box(u+7+sin(t*6+i)*4,v-tip-(t*21+i*7)%14,2,2,i%2?ember:gold);

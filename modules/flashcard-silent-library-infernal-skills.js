@@ -21,7 +21,7 @@ const SilentInfernalSkills=(()=>{
           SilentSpellcraftIII.stream(p,x,y,113,162,-39,Math.min(1,k*2),gold,4);
           SilentSpellcraftIV.arc(p,84,161,33,0,5,ice);
         }
-      }else SilentCalamities.attack(p,s);
+      }
     }
     if(impact<0)return;
     if((e.backlash||e.guarded&&hit)&&impact<.5){

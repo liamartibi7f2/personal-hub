@@ -41,9 +41,38 @@ const SilentLibraryArt = (() => {
         else for(let h=0;h<size;h++,offset+=width)for(let k=0;k<size;k++)data[offset+k]=col;
       }
     }
+    // Large limbs in the throne room use one clipped span per scanline.
+    // This avoids stamping the same 28 x 28 brush on every pixel of a stroke.
+    function palaceStroke(x,y,u,v,size,col){
+      let a=round(c.x+x*c.sx),b=round(c.y+y*c.sy);
+      let m=round(c.x+u*c.sx),n=round(c.y+v*c.sy);
+      const w=Math.max(1,round(size*c.sx)),h=Math.max(1,round(size*c.sy));
+      if(b>n){let tmp=a;a=m;m=tmp;tmp=b;b=n;n=tmp}
+      const D=c.data,W=c.width;
+      if(w<=2&&h===w){
+        const len=Math.max(1,abs(m-a),n-b);
+        for(let j=0;j<=len;j++){
+          const X=round(a+(m-a)*j/len),Y=round(b+(n-b)*j/len);
+          if(X<0||Y<0||X+w>W||Y+h>c.bottom)continue;
+          const i=Y*W+X;D[i]=col;
+          if(w===2)D[i+1]=D[i+W]=D[i+W+1]=col;
+        }
+        return;
+      }
+      const slope=(m-a)/Math.max(1,n-b);
+      for(let j=Math.max(0,b);j<Math.min(c.bottom,n+h);j++){
+        const x0=n===b?a:a+Math.max(0,j-b-h+.5)*slope;
+        const x1=n===b?m:a+Math.min(n-b,j-b+.5)*slope;
+        const l=Math.max(0,round(Math.min(x0,x1))),r=Math.min(W,round(Math.max(x0,x1))+w);
+        if(l<r)D.fill(col,j*W+l,j*W+r);
+      }
+    }
     function line(x,y,u,v,color,size=1) {
       const n=Math.max(1,Math.ceil(Math.max(abs(u-x),abs(y-v))));
       const col=parse(color);
+      if(level===24&&c.globalAlpha===1&&color.length===7&&c.sx>0&&c.sy>0){
+        palaceStroke(x,y,u,v,size,col);return;
+      }
       if(c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&Number.isInteger(size)&&
           Number.isInteger(c.x)&&Number.isInteger(c.y)&&Math.min(x,u)+c.x>=0&&Math.min(y,v)+c.y>=0&&
           Math.max(x,u)+c.x+size<=c.width&&Math.max(y,v)+c.y+size<=c.bottom){
@@ -55,7 +84,7 @@ const SilentLibraryArt = (() => {
     const xs=new Int32Array(64);
     function poly(color,...p) {
       const col=parse(color);
-      const direct=level>=4&&level<18&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&
+      const direct=level>=4&&c.globalAlpha===1&&c.sx===1&&c.sy===1&&color.length<=7&&
         Number.isInteger(c.x)&&Number.isInteger(c.y);
       let lo=Infinity,hi=-Infinity;
       for(let i=1;i<p.length;i+=2){lo=Math.min(lo,p[i]); hi=Math.max(hi,p[i])}
@@ -115,6 +144,25 @@ const SilentLibraryArt = (() => {
     }
     function ring(x,y,r,h,col){
       const color=parse(col);
+      if(level===24&&c.globalAlpha===1&&col.length===7&&r>0&&h>0){
+        const X=round(c.x+c.sx*x),Y=round(c.y+c.sy*y);
+        const R=Math.max(1,round(abs(c.sx*r))),H=Math.max(1,round(abs(c.sy*h)));
+        const W=c.width,D=c.data,B=c.bottom;
+        // Sweep both axes for continuous outlines, including very flat ellipses.
+        for(let i=-R;i<=R;i++){
+          const u=X+i;if(u<0||u>=W)continue;
+          const q=round(H*sqrt(1-i*i/(R*R)));
+          if(Y+q>=0&&Y+q<B)D[(Y+q)*W+u]=color;
+          if(Y-q>=0&&Y-q<B)D[(Y-q)*W+u]=color;
+        }
+        for(let j=-H;j<=H;j++){
+          const v=Y+j;if(v<0||v>=B)continue;
+          const q=round(R*sqrt(1-j*j/(H*H)));
+          if(X+q>=0&&X+q<W)D[v*W+X+q]=color;
+          if(X-q>=0&&X-q<W)D[v*W+X-q]=color;
+        }
+        return;
+      }
       if(c.globalAlpha===1&&c.sx===1&&c.sy===1&&col.length<=7&&Number.isInteger(c.x)&&Number.isInteger(c.y)&&
           x+c.x>=r&&y+c.y>=h&&x+c.x+r<c.width-1&&y+c.y+h<c.bottom-1){
         const {x:ox,y:oy,data,width}=c;
@@ -510,6 +558,11 @@ const SilentLibraryArt = (() => {
     }
     const pen={fade,width:main.width,height:main.height,layer,on,box,dot,line,poly,oval,glow,star,gem,ring,book,text};
     c=main;
+    if(level===24){
+      if(!portrait)return SilentPalace.create(pen,main);
+      SilentObserved.draw(pen,main,194,354,{phase:1,t:1,scale:1.4});
+      return;
+    }
     if(level>=18){
       if(!portrait)return SilentRealm.create(pen,main,level-18);
       SilentWarBoss.draw(pen,main,level-18,192,318,{t:.7,phase:1,cast:0,hit:0,attack:0,unfold:1,lite:true,b:{},portrait:true});

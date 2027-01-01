@@ -1,101 +1,111 @@
+/* The archivist borrows the city's bells, stone and signatures. Put the
+   brightest pixels on the affected objects, never on the traveller. */
 const SilentAuthority=(()=>{
   'use strict';
-  const {sin,cos,PI,min,max,round,abs}=Math;
-  const gold='#ffc05c',ice='#68fff4',white='#fff7db',red='#ff4055',night='#0a071b';
-  const clamp=x=>max(0,min(1,x));
-  const pages=new WeakMap();
-  function ultimate(p,c,t,k,e,lite){
-    const {line,box,gem,ring,book,text,star,glow}=p;
-    const f=SilentLiving.ease((k-.24)/.37),collapse=SilentLiving.ease((k-.7)/.3);
-    box(0,0,576,324,'#090719');
-    for(let j=0;j<(lite?58:185);j++){
-      const u=(j*173+sin(t+j)*6)%576,v=306-(j*31+t*23)%305;
-      if(j%9)box(u,v,1,2,j%3?white:ice);else star(u,v,2,gold);
+  const {sin,cos,PI,min,max,abs,round}=Math;
+  const ink='#090b1a',sun='#ffbf52',white='#fff3ce',blue='#77ffdc',red='#ff5260',rose='#ff9eb2';
+  const clamp=x=>min(1,max(0,x)),ease=SilentLiving.ease;
+  function move(s){
+    const {e,impact,lite,still,i,phase,k,b,t,death}=s;
+    const skill=e?.ok&&!still?e.skill:-1;
+    const f=skill>=0?clamp(s.dt/e.contact):0;
+    const pulse=e&&!still?clamp(1-abs(impact)*2.8):0;
+    const stride=lite||still?0:sin(t*.92)*6;
+    const run=i===5&&phase===1?min(2,b.parts||0)*9:0;
+    const base=103+run+stride;
+    s.floor=i===5?phase===1?222:229:i>=3?246:263;
+    s.home=base;
+    const slide=skill===2||skill===8;
+    const advance=slide?ease((f-.24)/.55)*(1-ease((impact-.035)/.38)):0;
+    const push=e&&!e.ok&&impact>=0?pulse*(e.guarded?8:18):0;
+    const retreat=skill===4?clamp(1-abs(f-.48)*3)*12:0;
+    s.ax=base+(lite?0:advance*(s.x+42-base)-retreat-push);
+    const vault=skill===8?sin(advance*PI)*78:slide?advance*14:0;
+    s.ay=s.floor-(lite?0:vault+(k&&i>=3?sin(k*PI)*(i===5?71:50):0));
+    s.advance=advance;s.skill=skill;s.progress=f;
+    if(e?.prior?.parts<3&&e.break&&i===5&&e.form===1&&impact<.25){
+      s.x=382+(e.prior.parts-1)*102;s.y=254;
     }
-    if(!pages.has(p)){
-      const sprite=p.layer(30,24);
-      p.on(sprite,()=>book(15,12,10));pages.set(p,sprite);
-    }
-    if(k>.09)for(let j=0;j<18;j++){
-      const a=t*.48+j*PI/9,u=288+cos(a)*206,v=163+sin(a)*109;
-      c.blit(pages.get(p),u-15,v-12+round((1-SilentLiving.ease((k-.1)/.25))*204));
-    }
-    for(const d of [-1,1]){
-      const x=288+d*180*(1-collapse),y=153;
-      const r=round(66*f),col=d>0?gold:ice;
-      if(r>3){
-        glow(x,y,r+14,col,.56);ring(x,y,r,r,col);
-        SilentSkills.circle(p,x,y,r*.87,t*d,col);
-        for(let j=0;j<30;j++){
-          const a=d*j*PI/15+t*2;
-          line(x+r*cos(a),y+r*sin(a),x+r*1.13*cos(a+.06),y+r*1.13*sin(a+.06),j%3?col:white);
-        }
+    if(death&&i===0)s.ax+=ease(death)*10;
+  }
+  function hero(p,c,s){
+    const {ax,ay,t,b,e,impact,still,phase,i,lite,k,floor,home,skill,advance,progress:f,death}=s;
+    const cast=skill<0?0:ease(f*2.5)*(1-ease(impact/.31));
+    const hurt=still||e?.ok||e?.guarded?0:clamp(1-impact*3)*Number(impact>=0);
+    const dash=advance;
+    const close=skill===2||skill===5||skill===8;
+    const guard=skill===4?cast:e?.guarded&&impact>=0?clamp(1-impact*3):0;
+    p.oval(ax,floor+2,28-8*advance,4,ink);
+    if(k&&i>=3&&k<.9)p.line(ax+12,ay-39,179,1,sun,2);
+    if(b.shield||e?.guarded&&impact<.13){
+      for(let j=0;j<3;j++){
+        const v=ay-58+j*20,u=ax+(j===1?56:51);
+        p.gem(u,v,10,ink);p.gem(u,v,7,blue);p.gem(u,v,4,ink);
       }
     }
-    SilentArchivist.draw(p,c,288,224,{t,cast:collapse,pen:true,pairs:k<.23?1:k<.4?3:6,spread:.48+.52*f});
-    if(k>.55){
-      text('VẠN DANH QUY NHẤT',288,49,gold,16);
-      text(e.term,288,266,white,min(25,Math.floor(454/Math.max(1,e.term.length))));
+    if(b.locks)for(let j=0;j<b.locks;j++)SilentFallen.chain(p,52,ay-84+j*17,142,ay-44,15,t,'#d89efb');
+    if(b.excess||b.stance===1){
+      // Only the abandoned street fractures when power leaks out.
+      const x=i===5&&phase>1?196:213;
+      for(let j=-2;j<3;j++){
+        p.line(x,251,x+j*12,259,ink,3);p.line(x+j*12,259,x+j*15,268,b.excess?red:sun);
+      }
+      if(b.excess){
+        const u=221+sin(t*3)*15;
+        p.line(430,53,u,253,'#ff547477',2);p.ring(u,253,34,8,red);
+      }
     }
-    if(collapse>.48){const w=round(164*(collapse-.48));box(288-w,0,2*w,324,'#ffe8a78d');star(288,147,w,white)}
+    if(dash&&!lite)for(let j=1;j<=3;j++){
+      const x=ax-42*j;p.line(x-44,ay-48+j*9,x+33,ay-51+j*9,ink,3);
+    }
+    const hurtPose=b.hearts<=2&&!death,finish=death?ease((death-.35)/.5):0;
+    const ready=close?sin(PI*clamp(f*2.4)):0;
+    const swing=skill===2?-1.6+2.22*ease((f-.22)/.51)+1.14*ease((f-.78)/.22):
+      skill===8?1.29-3.7*ease((f-.1)/.5)+3*ease((f-.6)/.4):-1.48+2.1*ease(f);
+    const pace=still||lite?0:sin(t*6)*abs(cos(t*.92))*.42;
+    const arm=finish?1.4*finish-.5:close&&impact<.35?swing:guard?-.95:hurtPose?1.24:null;
+    SilentArchivist.draw(p,c,ax,ay,{t,hurt,cast,dash,step:pace+cast,down:b.lost,
+      wounded:hurtPose,guard,drawBack:ready,twin:skill===8&&impact<.26,
+      swing:arm,reading:cast>.19&&[1,6,7,8].includes(skill),
+      kneel:clamp(ready*.68+hurt*.64+(hurtPose?.32:0)+(skill===6?cast*.52:0)+finish*.17),
+      pen:arm==null,feeling:b.stance===-1||b.perfected});
+    if(!lite&&!still&&(dash||hurt||guard||abs(ax-home)>10)){
+      for(let j=0;j<9;j++){
+        const u=home+(j-6)*5,v=floor-abs(sin(8*t+j))*8;
+        p.line(u,v,u-5,v+3,j%3?sun:white);
+      }
+    }
   }
   function strike(p,c,s){
-    const {x,y,e,dt,impact,t,lite,i}=s;
-    if(!e||dt<0||impact>.86)return;
-    const {poly,line,ring,star,gem,box,text,oval}=p;
-    const k=clamp(dt/e.contact),u=142+(x-142)*k,v=208+(y-208)*k;
-    if(!e.ok&&impact<.18){
-      const a=x+(105-x)*k,h=y+(212-y)*k;
-      if(i===0||i===4)SilentFallen.chain(p,x,y,a,h,34,t,red,26);
-      if(i===1)for(let j=0;j<3;j++)ring(a+j*14,h,12+j*5,45,gold);
-      if(i===2){line(a+44,h-22,a,h,red,5);oval(a,h,9,9,night);star(a,h,6,gold)}
-      if(i===3)for(let j=-1;j<=1;j++)SilentSkills.sword(p,a+16,h+j*27,-38,9,6,'#d293ff');
-      if(i===5){
-        line(x,y,a,h,red,10);line(x,y,a,h,white,4);star(a,h,13,white);
-        if(e.form===4)for(let j=0;j<4;j++)SilentFallen.chain(p,x-101+j*62,55,a,h,24,t,gold,9);
-      }
-    }else if(e.ultimate&&impact<.38){
-      if(impact<0)return ultimate(p,c,t,k,e,lite);
-      const w=round(66*(1-impact/.38));
-      line(0,y-w*.5,575,y-w*.5,ice,w);line(0,y-w*.33,575,y-w*.33,white,round(w*.66));
-    }else if(e.ok&&impact<.14){
-      const col=e.stance===-1?ice:gold;
-      if(e.skill===0){
-        line(u-46,v+6,u,v,gold,3);SilentSkills.sword(p,u-19,v,31,-7,4,white);
-      }else if(e.skill===1||e.skill===5){
-        SilentSkills.circle(p,u,v,round(16+k*37),-t*2,ice);
-        for(let j=0;j<7;j++)gem(u+sin(t*3+j)*37,v+cos(t*3+j)*32,3,white);
-        if(e.skill===5)for(let j=0;j<5;j++)line(105,220,u,v+j*12-30,ice);
-      }else if(e.skill===2){
-        for(let j=0;j<4;j++)ring(u-12*j,v,11+j*5,59-j*5,gold);
-      }else if(e.skill===3){
-        for(let j=0;j<15;j++){
-          const a=j*PI/15;
-          SilentSkills.circle(p,106+cos(a)*88,244-sin(a)*99,15,t,ice);
-        }
-        line(144,210,u,v,ice,3);
-      }else{
-        const w=e.skill===6?12:6;
-        for(let j=0;j<w;j++){
-          const a=j*PI*2/w+t*3,r=(1-k)*59+19;
-          SilentSkills.sword(p,u+cos(a)*r,v+sin(a)*r,-32*cos(a),-32*sin(a),4,j%2?gold:ice);
-        }
-      }
-      for(let j=0;j<min(18,e.letters.length);j++){
-        const m=clamp(k*1.35-j*.022);
-        text(e.letters[j],129+(x-129)*m,210+(y-210)*m-sin(m*PI)*(19+j%5*10),col,12);
-      }
-    }
+    const {i,e,impact,t,lite}=s;
+    if(!e||impact>.85||s.dt<0)return;
+    if(e.ok)SilentRepertoire.draw(p,s);
     if(impact<0)return;
-    const a=e.ok?x:104,h=e.ok?y:206;
-    p.fade(clamp((.83-impact)*3),()=>{
-      if(impact<.28){ring(a,h,round(10+impact*140),round(10+impact*140),white);star(a,h,round(23-impact*78),white)}
-      for(let j=0;j<(lite?7:24);j++){
-        const r=impact*(39+j*4),m=a+cos(j*7)*r,n=h+sin(j*7)*r+impact*impact*51;
-        if(n>40&&n<266)line(m,n,m+cos(j*7)*6,n+sin(j*7)*6,j%2?gold:ice,2);
+    const {line,star,ring,gem}=p;
+    const x=e.ok?s.x:s.ax,y=e.ok?s.y:s.ay-42;
+    const col=[rose,sun,'#ff743a',white,'#d98eff',sun][i];
+    p.fade(clamp((.84-impact)*3),()=>{
+      const f=clamp(impact/.68);
+      if(impact<.23){
+        const r=round(14+impact*155);
+        ring(x,y,r,r,white);star(x,y,22-90*impact,white);
       }
-      text(e.ok?(e.damage?'−'+e.damage:'PHONG ẤN'):e.guarded?'KHIÊN':'−1 ♥',a,h-26-31*impact,e.ok?gold:red,19);
+      for(let j=0;j<(lite?6:23);j++){
+        const a=j*2.4,r=(21+j*4)*ease(f*1.47),m=x+r*cos(a),n=y+sin(a)*r*.75+f*f*53;
+        if(n<39||n>279)continue;
+        if(i===0||i===3){
+          p.poly(j%2?col:white,m-5,n,m+4,n-4,m+6,n+6);
+          if(i===0&&j%4===0)line(m,n,m-5,n+18,red);
+        }else if(i===1&&j%6===0){
+          ring(m,n,6,6,sun);ring(m,n,3,3,ink);
+          for(let k=0;k<6;k++)gem(m+cos(k*1.047+t)*6,n+sin(k*1.047+t)*6,2,sun);
+        }else if(i===2&&j%3===0)p.poly(ink,m-5,n,m+2,n-5,m+7,n+5,m,n+7);
+        else if(i===4&&j%6===0)p.book(m,n,6);
+        else if(i===5&&j%3===0)gem(m,n,4,col);
+        else line(m,n,m+cos(a)*10,n+sin(a)*10,j%2?col:white,2);
+      }
+      p.text(e.ok?(e.damage?'−'+e.damage:'PHONG ẤN'):e.guarded?'KHIÊN':'−1 ♥',x,max(72,y-28-31*impact),e.ok?sun:red,19);
     });
   }
-  return {strike};
+  return {move,hero,strike};
 })();

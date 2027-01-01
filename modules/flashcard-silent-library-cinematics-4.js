@@ -37,6 +37,7 @@ const SilentHellStory=(()=>{
      [28200,'Bán Thần','Trong đôi mắt mới, cả thiên giới lẫn địa ngục đều chỉ là một trang sách.','wings'],
      [32400,'Quyền năng tối thượng · Feeling','Giữa vô số vì sao, một nhịp tim quen thuộc vọng về.','depth'],
      [36800,A,'Ta nhớ rồi. Đó là nhịp tim đầu tiên ta từng ghi lại ở nhân giới.','charge'],
+     [37500,A,'Mở đường cho ta, Nghịch Thiên!','wings'],
      [40600,'Tọa độ đã khóa','Cổng nhân giới đã mở. Từ phía bên kia, tiếng chuông báo động vọng xuống.','metal']]
   ];
   const length=id=>[49000,13500,11900,44600][id];
@@ -45,12 +46,19 @@ const SilentHellStory=(()=>{
     let i=0;while(i+1<list.length&&ms>=list[i+1][0])i++;
     return list[i];
   }
+  function bars(p,id,ms){
+    p.box(0,0,448,14,'#070612');p.box(0,237,448,15,'#070612');
+    p.box(0,236,round(448*ms/length(id)),1,gold);
+  }
   function paint(p,c,id,ms,lite){
     const {box,oval,line,ring,star,glow,gem,poly,text,book,fade}=p;
     const t=ms/1000,chain=(x,y,u,v,n,col)=>SilentFallen.chain(p,x,y,u,v,n,t,col,4);
     const hero=(x,y,opts={})=>SilentFallen.draw(p,c,x,y,{t,lite,float:true,...opts});
     const circle=(x,y,r,a,col)=>SilentSkills.circle(p,x,y,r,a,col);
     const closing=id===3;
+    if(closing&&t>=37.5){
+      SilentFlight.departure(p,c,t,lite);bars(p,id,ms);return;
+    }
     const ash=id===1||id===2||id===0&&t>41.8||closing&&t<16;
     box(0,0,448,252,voidInk);
     for(let j=0;j<9;j++)box(0,36+j*23,448,23,ash?'#d9422211':'#9045d511');
@@ -275,7 +283,7 @@ const SilentHellStory=(()=>{
       if(t>=32.4){
         const f=ease(t,32.4,37);
         gate(224,98,round(39+44*f),ice);
-        SilentRebirth.passage(p,t,lite);
+        SilentFlight.departure(p,c,t,lite);
         for(let j=0;j<9;j++){
           const u=224+cos(j*5+t*.14)*(175-130*f),v=107+sin(j*3+t*.2)*62;
           line(u,v,224,98,'#83e4e99e');star(u,v,2,gold);
@@ -286,7 +294,6 @@ const SilentHellStory=(()=>{
         }
       }
       // The new mantle opens beyond the former six wings and folds for flight.
-      fade(1-ease(t,39.4,41.9),()=>{
       if(t>25){
         const f=ease(t,25,29.8)*(1-.85*ease(t,32,36));
         for(const d of [-1,1])for(let j=0;j<15;j++){
@@ -305,12 +312,11 @@ const SilentHellStory=(()=>{
         }
       }
       hero(x,y,t<25?{form:6,rot:100}:{divine:true,spread:up});
-      });
+      if(t>37.22)fade(ease(t,37.22,37.5),()=>box(0,0,448,252,voidInk));
       if(t>=28.2&&t<32.4)text('B Á N   T H Ầ N',224,209,gold,17);
-      if(t>42.6)fade(ease(t,42.6,44.45),()=>box(0,0,448,252,'#fffee5'));
+
     }
-    box(0,0,448,14,'#070612');box(0,237,448,15,'#070612');
-    box(0,236,round(448*ms/length(id)),1,gold);
+    bars(p,id,ms);
   }
   return {length,cue,paint};
 })();

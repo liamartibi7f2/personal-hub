@@ -7,13 +7,18 @@ const SilentWarStory=(()=>{
   const hero='Kẻ Lưu Trữ',matron='Bà thủ thư',M='Malareth',O='Observed',A='Tông Đô';
   const scripts=[
     [[0,'Feeling','Liên kết đã thiết lập. Phía bên kia cánh cổng, tiếng chuông báo động vẫn ngân.','depth'],
-     [5,'Nghịch Nhân Thiên Quả','Bốn chương ký ức lần lượt khép lại. Một chiếc lông đen vẫn níu lấy vai anh.','paper'],
-     [11,hero,'Cuối cùng… cũng về đến nhà.','wings'],
+     [4,'Nghịch Nhân Thiên Quả','Bốn chương ký ức lần lượt khép lại.','paper'],
+     [8,M,'Thu cánh lại. Ngươi đã là Bán Thần. Hắn không thể định vị ngươi nữa.','wind'],
+     [10,O,'Một vết rạn… Sao ta chỉ thấy mảnh gương?','depth'],
+     [12,hero,'Không được bẻ cong thực tại. Hắn sẽ thấy ánh sáng ấy.','metal'],
+     [13.7,'Ẩn danh','Men theo khe nứt cũ.','wind'],
      [15,'Nhân giới','Tọa độ 07 · 18 · 112 · 06. Asterion, thủ đô cuối cùng.','wind'],
      [21,'Phía bắc','Pháo đài từng đón bình minh giờ chỉ còn một bức tường.','rumble'],
+     [23.5,hero,'Ta đã trở về… Nhưng đây còn là thế giới ta từng biết sao?','wind'],
      [26,'Dưới chân thành','Một đạo quân hộ tống dân qua sông. Bên kia bờ, lính gác đã châm lửa đốt cầu.','stone'],
      [29,'',''],
      [32,'Thư Viện Câm Lặng','Một trang sách bị Mọt Mực gặm dở mắc vào gót giày anh.','paper'],
+     [34.2,hero,'Ở đây ta chỉ ghi được tên họ. Quyền năng thì không.'],
      [37,'Feeling','Nhịp tim anh lần theo từ địa ngục đang đập dưới sáu thước đất.','depth'],
      [41,hero,'Ba tiếng. Nghỉ một nhịp. Hai tiếng. Mật hiệu mượn sách sau giờ đóng cửa.','metal'],
      [45,matron,'Cẩm nang sửa gáy sách… Anh còn nợ tôi cuốn ấy.'],
@@ -23,7 +28,7 @@ const SilentWarStory=(()=>{
      [60,'Những Kẻ Vô Danh','Mỗi bước chân kéo theo một hồi chuông. Cả tháp chuông mắc trên vai nó.','metal'],
      [66,hero,'Phù hiệu trên giáp chúng… Đó là quân đội của chúng ta.','groan'],
      [70,matron,'Đừng nhìn thẳng lên trời.'],
-     [73,matron,'Nhìn qua mảnh gương này thôi. Nó sẽ biết nếu anh nhìn lại.','shard'],
+     [73,matron,'Nhìn qua mảnh gương này thôi. Đừng để nó thấy ánh sáng của anh.','shard'],
      [78,'Asterion','Bóng tối anh nhìn thấy từ trên cao bắt đầu chớp.','depth'],
      [83,'Tông Đô thứ nhất','Từ vành trên đến vành dưới, tròn một trăm mét.','rumble'],
      [88,'','Cả đoàn khổng lồ dừng lại. Một giọt nước rơi vào bát sứ.','water'],
@@ -37,7 +42,7 @@ const SilentWarStory=(()=>{
      [120,'Sân trường','Móng tay to bằng lưỡi cày nắn nót từng nét. Chữ i có một bông hoa năm cánh.','stone'],
      [125,hero,'Mai… Chính tay ta đã dạy em vẽ bông hoa ấy.'],
      [128,M,'Đừng vội giết con mắt. Hãy xem nó lấy gì để sinh ra bọn chúng.','paper'],
-     [132,hero,'Bà đưa mọi người ra cầu. Em ấy còn một cuốn sách chưa trả.','wings']],
+     [132,hero,'Bà đưa mọi người ra cầu. Em ấy còn một cuốn sách chưa trả.','wind']],
     [[0,hero,'Ta trả lại cho em cái tên đầu tiên trên tấm thẻ này.','paper'],
      [4,'Sân trường','Đứa trẻ khổng lồ quỳ xuống. Hàng nghìn đốm sáng thoát khỏi những sợi chỉ.','shard'],
      [8,'Mai','Cháu tên là Mai.'],
@@ -47,12 +52,12 @@ const SilentWarStory=(()=>{
     [[0,'Cầu sơ tán','Phía bên kia sông, người chỉ huy giơ tay ra lệnh bắn.','rumble'],
      [4,'Mai','Chú ơi! Đọc đi! Những người đi cùng cháu đều còn tên.','paper'],
      [9,'Hai bờ chiến tuyến','Một tấm thẻ mượn sách lướt qua làn tên. Mũi giáo đầu tiên hạ xuống.','metal'],
-     [14,hero,'Giữ cây cầu. Ta sẽ đi tìm những người còn lại.','wings']],
+     [14,hero,'Giữ cây cầu. Ta sẽ đi tìm những người còn lại.','wind']],
     [[0,'Đỉnh tháp chuông','Mặt đất khuất sau từng lớp mây. Chỉ còn sợi dây xuyên thủng bầu trời.','wind'],
      [5,A,'Ta nghe thấy từng lời cầu nguyện của các ngươi.','depth'],
      [10,A,'Ta đã ban cho các ngươi những cơ thể không còn biết đến cái chết.'],
      [15,A,'Vì sao các ngươi vẫn gọi đó là sự trừng phạt?','groan'],
-     [20,hero,'Hãy mở cửa. Ta đến để đưa họ về.','charge']],
+     [20,hero,'Ta chỉ cần những chiêu cũ. Mở cửa đi. Ta đến để đưa họ về.','metal']],
     [[0,'Asterion','Tông Đô khép mắt. Lần đầu sau ba năm, nắng chạm tới mặt đường.','wind'],
      [5,'Những Kẻ Vô Danh','Từng người khổng lồ quỳ xuống. Những cái tên theo dòng sáng trở về.','shard'],
      [10,'Mai','Thầy ơi! Nhìn kìa, cả hai bên đang giúp nhau qua cầu!'],
@@ -61,22 +66,25 @@ const SilentWarStory=(()=>{
      [24,M,'Vì sao một vị thần toàn năng lại cần mười hai tinh tú? Vì sao hắn cần địa ngục?','paper'],
      [30,M,'Và vì sao hắn phải khiến nhân loại liên tục cầu nguyện?'],
      [35,M,'Thứ ngươi vừa đánh bại là Tông Đô đầu tiên. Và cũng là kẻ yếu nhất.','depth'],
+     [38,M,'Hắn đã ra lệnh xóa cả thành phố, chỉ vì không thể tìm ra ngươi.'],
      [41,'Bên ngoài nhân giới','Một bàn tay nhấc cả thế giới khỏi chiếc kệ.','stone'],
-     [47,O,'Một biến số đã tự học được cách viết lại quy luật.','charge'],
-     [51,O,'Thú vị.'],
+     [47,O,'Sắc Lệnh đã vỡ. Trên khắp nhân giới, vẫn không một dấu chân.','charge'],
+     [51,O,'Ai đã trả tên cho chúng?'],
      [54,'Chiếc bình kế bên','Bên trong đó, một Kẻ Lưu Trữ khác vẫn đang ngủ.','depth'],
      [60,'Tiếng chuông thứ mười ba','Chương V hoàn thành · 01 / 12 Tông Đô.','metal']]
   ];
+  // Author in seconds. The shared reduced-motion player seeks to cue[0] in milliseconds.
+  for(const reel of scripts)for(const cue of reel)cue[0]=round(cue[0]*1000);
   const length=i=>[135000,25000,18000,24000,65000][i];
   function cue(id,ms){
     const all=scripts[id];let n=0;
-    while(n+1<all.length&&ms>=all[n+1][0]*1000)n++;
+    while(n+1<all.length&&ms>=all[n+1][0])n++;
     return all[n];
   }
   function paint(p,c,id,ms,lite,cache){
     const {line,poly,box,oval,ring,gem,star,glow,book,text,fade}=p;
     const t=ms/1000,F=(a,b)=>ease(t,a,b);
-    const mc=(x,y,pairs=0,extra={})=>SilentArchivist.draw(p,c,x,y,{t,pairs,...extra});
+    const mc=(x,y,extra={})=>SilentArchivist.draw(p,c,x,y,{t,...extra});
     const boss=(i,x,y,extra={})=>SilentWarBoss.draw(p,c,i,x,y,{t,phase:1,hit:0,cast:0,attack:0,unfold:1,lite,b:{},film:true,...extra});
     function city(i,day=false,shift=0){
       const key=i+(day?10:0);
@@ -88,7 +96,12 @@ const SilentWarStory=(()=>{
       if(!day)SilentWarEffects.air(p,t,i,lite);
     }
     function space(){
-      box(0,0,576,324,ink);glow(288,160,181,'#62307e',.47);
+      if(!cache.has('stars')){
+        const g=p.layer(576,324);g.opaque=true;
+        p.on(g,()=>{box(0,0,576,324,ink);glow(288,160,181,'#62307e',.47)});
+        cache.set('stars',g);
+      }
+      c.blit(cache.get('stars'),0,0);
       for(let j=0;j<(lite?56:150);j++){
         const x=j*371%572,y=(j*79+t*4)%324;
         if(j%9===0)star(x,y,1,white);else box(x,y,1,1,j%3?gray:gold);
@@ -141,8 +154,8 @@ const SilentWarStory=(()=>{
       }
       gem(x,y+64,5,gold);
     }
-    function panorama(){
-      c.sky(324,[[0,'#260f30'],[.34,'#e06348'],[.47,'#ffd38b'],[.69,'#884353'],[1,'#231832']]);
+    function bakePanorama(g){
+      g.sky(324,[[0,'#260f30'],[.34,'#e06348'],[.47,'#ffd38b'],[.69,'#884353'],[1,'#231832']]);
       oval(451,115,31,31,white);
       for(let j=0;j<3;j++)for(let k=0;k<25;k++){
         const x=k*29-64,y=130+j*19;
@@ -154,8 +167,18 @@ const SilentWarStory=(()=>{
         const h=round(w*(sin(k*2)*.85+1.8));
         box(u,v-h,w,h,plum);poly(ink,u-2,v-h,u+w*.5,v-h-w,u+w+2,v-h);
         if(k%3){box(u+2,v-h+3,2,3,gold);box(u+1,v-2,3,1,red)}
+        if(k%7===0)glow(u,v,23,red,.6);
+      }
+    }
+    function panorama(){
+      if(!cache.has('horizon')){
+        const g=p.layer(576,324);g.opaque=true;
+        p.on(g,()=>bakePanorama(g));cache.set('horizon',g);
+      }
+      c.blit(cache.get('horizon'),0,0);
+      for(let k=0;k<88;k++){
         if(k%7===0){
-          glow(u,v,23,red,.6);
+          const u=k*151%594-10,v=153+k*29%173;
           for(let j=0;j<11;j++){
             const x=u+sin(t+j)*6+j*2,y=v-8*j;
             if(j<3)poly(j%2?red:gold,x-5,y,x+2,y-18,x+4,y);
@@ -219,30 +242,15 @@ const SilentWarStory=(()=>{
     if(id===0){
       if(t<15){
         space();
-        const flight=1-F(10,14);
-        for(let j=0;j<(lite?18:64);j++){
-          const a=j*2.4+t*.23,r=15+(j*67+t*89)%321;
-          const x=288+cos(a)*r,y=151+sin(a)*r*.58;
-          line(x,y,x+cos(a)*r*.22,y+sin(a)*r*.15,j%3?'#a589bf74':ice);
-          if(j%5===0)book(x,y,round(r/23)+4);
-        }
-        if(t>=5&&t<11){
-          const n=min(3,Math.floor((t-5)/1.5));
-          const x=100+n*122,y=81+sin(t*2)*12;
-          book(x,y,38);text(['I','II','III','IV'][n],x,y-9,ink,12);
-        }
-        const r=round(31+83*F(6,14));ring(288,151,r,r,gold);ring(288,151,r+4,r+4,ice);
-        mc(288,203,3,{back:t<11,spread:1-flight*.68,flight,scale:t<11?1:1.54});
-        if(t<5){text('F E E L I N G',288,65,ice,18);text('NHÂN GIỚI    /    07 · 18 · 112 · 06',288,266,white,14)}
-        if(t>14)fade(F(14,15),()=>box(0,0,576,324,white));
+        SilentFlight.passage(p,t,lite);
       }else if(t<26){
         panorama();
         oval(378,-55,347,151,'#100e23da');
-        if(t<21)mc(287,159+F(15,20)*29,3,{spread:.46+F(15,17)*.54,back:true,scale:1.48-.95*F(17,21)});
-        else{
+        if(t>=21){
           for(let j=0;j<10;j++)giant(43+49*j,248,26,j%5);
           for(let j=0;j<23;j++){const u=j*93%570,v=(t*37+j*59)%233;line(u,v,u-16,v-28,red);star(u,v,2,gold)}
         }
+        SilentFlight.arrival(p,t,lite);
       }else if(t<32)bridge();
       else if(t<45){
         city(0);box(210,66,166,191,ink);box(219,74,150,181,plum);
@@ -257,14 +265,14 @@ const SilentWarStory=(()=>{
           line(u,81,290,37,gold,2);
         }
         box(173,61,231,23,ink);text('THƯ VIỆN CÂM LẶNG',288,78,paper,15);
-        mc(143+F(32,37)*50,264,0,{pen:true,feeling:t>37});
+        mc(143+F(32,37)*50,264,{pen:true,feeling:t>37});
         book(217,250,11);
         if(t>37)for(let j=0;j<3;j++){
           const r=round(7+(j*19+t*21)%52);ring(271,267,r,r*.26,ice);
         }
       }else if(t<51){
         space();box(0,256,576,68,plum);glow(298,164,145,gold,.29);
-        mc(209-13*sin(PI*F(48,48.42)),259,0,{scale:2,hurt:1-F(48,48.7)});
+        mc(209-13*sin(PI*F(48,48.42)),259,{scale:2,hurt:1-F(48,48.7)});
         survivor(333,260,true,2.12);
         if(t>47.6){
           const f=sin(PI*F(47.6,48.42));
@@ -321,11 +329,11 @@ const SilentWarStory=(()=>{
         space();ledger(288,164,116);text('XIII',288,130,plum,16);
         for(let j=0;j<19;j++)star(197+11*j,166+sin(j*2)*14,1,red);
       }else{
-        space();mc(288,226,1,{pen:true,spread:1-.7*F(132,135)});text('V    /    TIẾNG CHUÔNG THỨ MƯỜI BA',288,68,paper,20);
+        space();mc(288,226,{pen:true,kneel:1-F(132,135)});text('V    /    TIẾNG CHUÔNG THỨ MƯỜI BA',288,68,paper,20);
       }
     }else if(id===1){
       if(t<12){
-        city(0);mc(132,265,0,{pen:true});
+        city(0);mc(132,265,{pen:true});
         if(t<8)fade(1-F(4,8),()=>boss(0,420,265+round(F(3,7)*44)));
         handprint(221,163,F(0,3));
         for(let j=0;j<65;j++){
@@ -338,11 +346,14 @@ const SilentWarStory=(()=>{
         for(let j=0;j<12;j++)ring(320,134,round((t*64+j*25)%300),45+j*7,gold);
       }else skyline(84);
     }else if(id===2){
-      bridge(t>10);survivor(136,265,false,1.5);mc(247,265-F(14,18)*133,t<14?0:3,{spread:.8});
+      bridge(t>10);survivor(136,265,false,1.5);const f=F(14,18);
+      if(f)line(258+108*f,221-f*133,440,0,ink,2);
+      mc(247+108*f,265-f*133,{dash:f,step:f});
       if(t>4){const f=F(4,10);book(156+291*f,192-sin(f*PI)*103,25)}
     }else if(id===3){
       city(5);boss(5,347,258,{phase:t>10?2:1,unfold:F(10,14),open:.06+.94*F(1,6)});
-      mc(118,262-F(18,24)*66,3,{spread:.75});
+      const f=F(18,24);
+      line(131,219-f*66,193,0,gold,2);mc(118,262-f*66,{step:sin(t*7)*f});
       if(t>17)text('TÔNG ĐÔ    /    100 m',306,290,gold,16);
     }else if(t<15){
       if(t>10)bridge(true);
@@ -353,7 +364,7 @@ const SilentWarStory=(()=>{
         for(let j=0;j<65;j++)star(j*73%570,265-(j*5+t*32)%231,1+j%2,white);
       }
     }else if(t<24){
-      city(0,true);mc(143,268,1,{spread:.71});SilentInfernalBoss.draw(p,c,5,426,262,{t,phase:2,cast:0,attack:0,hit:0,death:0,entry:1,unfold:1,lite,b:{keys:0}});
+      city(0,true);mc(143,268,{pen:true});SilentInfernalBoss.draw(p,c,5,426,262,{t,phase:2,cast:0,attack:0,hit:0,death:0,entry:1,unfold:1,lite,b:{keys:0}});
       book(288,194+q(t),25);ring(288,194+q(t),45,45,gold);
     }else if(t<41){
       space();ledger(288,158,127);
@@ -379,7 +390,7 @@ const SilentWarStory=(()=>{
         if(t>47){oval(288,54,61,21,gold);oval(288,54,7,20,ink);star(276,47,4,white)}
       }else{
         oval(288,172,109,116,ink);ring(288,172,109,116,ice);ring(288,172,103,111,gray);
-        box(236,45,104,20,plum);mc(288,212+q(t),0,{down:true,left:true,scale:1.54});
+        box(236,45,104,20,plum);mc(288,212+q(t),{down:true,left:true,scale:1.54});
         for(let j=0;j<19;j++)box(224+j*47%122,258-(t*14+j*27)%172,2,2,ice);
       }
     }else{

@@ -23,3 +23,14 @@
  .fc-sl-war .fc-sl-frame{display:flex;flex-direction:column}
  .fc-sl .v-gauge:not([hidden]){position:static;transform:none;order:2;flex-wrap:wrap}
 }
+
+.fc-sl .v-archive details+details{margin-top:6px}
+.fc-sl .v-archive summary{cursor:pointer}
+.fc-sl .v-archive ol.v-relics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:7px;list-style:none;margin:10px 0;padding:0}
+.fc-sl .v-relics li{display:flex;flex-direction:column;gap:4px;padding:10px 12px;background:#121528;border-left:2px solid #cd9561;color:#fff1ca;text-align:left}
+.fc-sl .v-relics li small{font-size:11px;letter-spacing:.04em;color:#84dbce}
+.fc-sl .v-relics li p{font-size:13px;line-height:1.45;color:#dad9ea;margin:0;white-space:normal}
+
+.fc-sl .v-relics li{position:relative}
+.fc-sl .v-relics canvas[data-relic]{position:absolute;right:8px;top:6px;width:28px;height:30px;image-rendering:pixelated}
+.fc-sl .v-relics canvas+b{padding-right:26px}

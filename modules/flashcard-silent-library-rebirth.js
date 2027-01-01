@@ -1,9 +1,9 @@
 /* The last combat frame and the film share the white key. All reels remain seekable. */
 const SilentRebirth=(()=>{
   'use strict';
-  const {sin,cos,PI,round,abs}=Math;
+  const {sin,cos,PI,round}=Math;
   const {blade,loop,nova,stream,ripple,ease,ramp}=SilentSpellcraftIII;
-  const {ink,blood,fire,gold,ice,white,palette,burst,eye,arc,key}=SilentSpellcraftIV;
+  const {ink,blood,gold,ice,white,palette,burst,eye,arc,key}=SilentSpellcraftIV;
   function ending(p,c,s){
     const {dt:t,impact:h,lite,x,event:e}=s;
     const {poly,line,star,gem,fade}=p;
@@ -84,28 +84,6 @@ const SilentRebirth=(()=>{
     }else if(t>=28.2&&t<32.4){
       key(p,224,51,t*1.5,22,white);loop(p,224,112,93,76,0,t,gold,12);
       for(const d of [-1,1])p.book(224+d*106,128+sin(t*3)*7,17);
-    }else if(t>=32.4){
-      const f=ease(ramp(t,32.4,36.8));
-      for(let j=0;j<3;j++){
-        const r=(t*1.3+j/3)%1;
-        p.ring(224,98,round(12+85*r),round(12+61*r),j?ice:gold);
-      }
-      for(const d of [-1,1])line(224+d*136,98,224+d*(104-77*f),98,gold,2);
-      if(t>40.5)fade(ramp(t,40.5,42.5),()=>{
-        p.oval(224,98,72,68,'#661d35');
-        for(let j=-5;j<=5;j++){
-          const x=224+j*10,y=112+sin(j*5)*14;
-          p.box(x-5,y,10,26,'#3b1831');
-          poly(fire,x-6,y+12,x+sin(t*8+j)*5,y-6,x+5,y+10);
-        }
-        for(let j=-3;j<=3;j++)line(224+j*9,74,224+j*14,101+sin(j+t*4)*11,ink,3);
-        eye(p,224,68,37,.79,fire);
-        for(let j=-3;j<=3;j++){
-          const X=224+j*15,Y=116-15*cos(j*4);
-          p.oval(X,Y,6,7,ink);poly(ink,X-8,Y+5,X+8,Y+5,X+11,144-abs(j)*3,X-9,144-abs(j)*3);
-          line(X-4,Y,X+4,Y,fire,2);
-        }
-      });
     }
   }
   return {ending,passage};

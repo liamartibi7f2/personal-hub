@@ -2,9 +2,9 @@
 const SilentCalamities=(()=>{
   'use strict';
   const {sin,cos,PI,abs}=Math;
-  const {blade,stream,clamp,ease,ramp}=SilentSpellcraftIII;
+  const {blade}=SilentSpellcraftIII;
   const {chain}=SilentFallen;
-  const {ink,blood,coal,fire,gold,bone,ice,white,palette,burst,eye,arc,skull}=SilentSpellcraftIV;
+  const {ink,blood,coal,fire,gold,bone,ice,white,palette,eye,arc,skull}=SilentSpellcraftIV;
   function wheel(p,x,y,t,r,n){
     p.ring(x,y,r,r,'#cd7854');
     for(let j=0;j<n;j++){
@@ -85,70 +85,5 @@ const SilentCalamities=(()=>{
       });
     }
   }
-  function strike(p,s,i,z,kind){
-    const {t,x,y,impact:h,lite}=s;
-    const {line,poly,star}=p;
-    const q=ease(z),u=x+(78-x)*q,v=y+(166-y)*q,fade=1-ramp(h,0,.38);
-    switch(i){
-      case 0:
-        for(let j=2;j>=0;j--){
-          const X=u+j*39,Y=v-sin(PI*z)*36+sin(j*2)*11;
-          p.fade(1-j*.29,()=>{
-            poly(ink,X-6,Y-6,X+49,Y-29,X+32,Y-5,X+56,Y+9,X+5,Y+12);
-            line(X+13,Y-6,X+66,Y-20,fire,3);
-            skull(p,X,Y,-1,j?fire:bone,14*sin(PI*z));
-          });
-          line(u+j*26,203,u+j*26+38,192,fire,3);
-        }
-        if(z>.72)for(let j=0;j<3;j++)line(46+j*16,190,82+j*16,133,j===1?white:blood,4);
-        break;
-      case 1:
-        if(!lite)for(let j=0;j<3;j++)knight(p,u+47+j*51,v-58+j*19,t);
-        blade(p,u,59+114*q,PI/2,96,10,ice);
-        arc(p,u+26,132,44,PI*1.53-z*1.86,6,ice);
-        break;
-      case 2:
-        for(let j=0;j<6;j++){
-          const a=j*PI/3+t*.93,X=x+cos(a)*68,Y=124+sin(a)*63;
-          const U=u+cos(a)*46*fade,V=v+sin(a)*39*fade;
-          chain(p,X,Y,U,V,lite?8:19,t,j%2?gold:bone,6);
-          blade(p,U,V,PI+a,18,4,blood);
-        }
-        break;
-      case 3:
-        petals(p,u,v-8,t*4,lite?9:27,77);
-        for(let j=0;j<3;j++){
-          const a=j*PI*2/3+t*6;
-          arc(p,u+cos(a)*25,v+sin(a)*16,29,a+1,7,blood);
-        }
-        break;
-      case 4:
-        if(kind==='fire'){
-          for(let j=-2;j<=2;j++)stream(p,x,y,77,164,j*17,z,fire,8,.92);
-          magma(p,u,v,17,t*3);
-        }else if(kind==='memory'){
-          for(let j=0;j<3;j++){
-            const X=u+j*42,Y=49+117*q-j*12;
-            poly(blood,X-9,Y-9,X+49,Y-57,X+12,Y+7);magma(p,X,Y,19-j*4,t);
-          }
-        }else for(let j=0;j<8;j++){
-          const X=u+36*j,H=63*clamp(1-j*.14)*fade;
-          poly(ink,X-22,208,X+9,206-H,X+19,208);
-          poly(fire,X-18,208,X+8,209-H,X-10,208);line(X,207,X+8,211-H,gold,2);
-        }
-    }
-  }
-  function attack(p,s){
-    const {event:e,i,dt,impact:h,lite}=s;
-    const z=clamp(dt/e.contact);
-    p.fade(1-ramp(h,.04,.4),()=>{
-      if(i===5&&e.form>1)SilentMalareth.attack(p,s,z);
-      else strike(p,s,i===5?e.hazard??0:i,z,e.challenge);
-    });
-    if(h>=0){
-      burst(p,78,168,h/.5,58,e.guarded?ice:palette[i],lite);
-      if(e.guarded)arc(p,78,164,37,0,6,ice);
-    }
-  }
-  return {behind,attack,wheel,petals,knight,magma};
+  return {behind,wheel,petals,knight,magma};
 })();

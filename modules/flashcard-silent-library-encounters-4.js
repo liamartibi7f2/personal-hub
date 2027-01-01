@@ -14,6 +14,18 @@ const SilentHellMatch=(()=>{
   const skills=['Cổ Ngữ Kích','Hắc Hỏa Đạn','Cốt Mâu','Xích Tội Đồ','Huyết Nguyệt Trảm','Thiên Tai Hắc Viêm','Nghịch Thiên'];
   const forms=['Pháp sư sa ngã','Hỏa Hồn','Cốt Hồn','Kẻ phá xích','Huyết Hồn','Hành giả vực sâu','Bán Thần'];
   const tips=['Đạn Mực và Cổ Ngữ Kích','Đúng nhanh','Combo 3','Phản đòn, chặn một lần tích chiêu','Combo 5, đúng nhanh hồi 1 tim mỗi trận','Làm chủ Cuồng nộ','Làm chủ khi tái đấu'];
+  // Branch once at submission. Drawing and audio must not see the next card's trial.
+  function move(i,b,k){
+    const n=b.turns,high=b.phase>1;
+    switch(i){
+      case 0:return high&&k==='pounce'?2:k==='pounce'||n%2===0?0:1;
+      case 1:return high&&n%3===1?2:k==='memory'||n%2===0?0:1;
+      case 2:return high&&n%3===1?2:n%2;
+      case 3:return high&&n%3===0?2:k==='memory'||n%2?1:0;
+      case 4:return k==='memory'||b.phase===3&&k==='fire'?2:k==='fire'||n%4===1?1:0;
+      case 5:return b.phase===1?n%5:b.phase===2?n%3:b.keys;
+    }
+  }
   function encounter(level,total,form,stats,history){
     const i=level-12;
     const b={phase:1,combo:0,turns:0,words:[],form,rot:0,will:0,stance:0,control:0,seal:0,keys:0,
@@ -58,7 +70,7 @@ const SilentHellMatch=(()=>{
     function resolve(base,hint,term,hp,total,timeout,q){
       const ok=base>0,fast=base===150,clean=ok&&!hint,k=b.challenge;
       const e={ok,fast,hint,base,damage:base,form:b.phase,oldRot:b.rot,oldControl:b.control,oldKeys:b.keys,stance:b.stance,
-        challenge:k,hazard:b.turns%5,oldLock:b.lock,oldSeal:b.seal,oldChain:b.chain};
+        challenge:k,move:move(i,b,k),hazard:b.turns%5,oldLock:b.lock,oldSeal:b.seal,oldChain:b.chain};
       b.turns++;b.combo=ok?b.combo+1:0;
       if(ok){
         b.words.push(term);
@@ -126,7 +138,7 @@ const SilentHellMatch=(()=>{
       }
       e.skill=skill;e.kind=['rune','ink','pierce','counter','blade','genesis','genesis'][skill];
       e.name=skill?skills[skill]:fast||hint?'Đạn Mực':'Cổ Ngữ Kích';
-      e.contact=ok?.31:.4;
+      e.contact=ok?.31:[.64,.78,.82,.74,.86,.88][i]+(e.move===2?.11:0);
       if(i===5&&e.damage>=hp){e.ultimate=true;e.name='Táng Thế Ma Pháp';e.contact=1.38}
       return e;
     }

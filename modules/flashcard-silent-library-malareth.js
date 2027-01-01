@@ -2,7 +2,7 @@
 const SilentMalareth=(()=>{
   'use strict';
   const {sin,cos,PI,round,abs}=Math;
-  const {blade,loop,seal,stream,ease,ramp}=SilentSpellcraftIII;
+  const {blade,loop,stream,ramp}=SilentSpellcraftIII;
   const {chain}=SilentFallen;
   const {ink,blood,gold,ice,lilac,white,palette,burst,eye}=SilentSpellcraftIV;
   function swords(p,x,y,r,t,fall){
@@ -77,23 +77,6 @@ const SilentMalareth=(()=>{
       }
     }
   }
-  function attack(p,s,z){
-    const {t,x,event:e}=s,q=ease(z),u=x-(x-78)*q;
-    if(e.form===2){
-      for(let j=0;j<6;j++){
-        const a=t*3+j*PI/3;
-        blade(p,u+cos(a)*34,115+q*43+sin(a)*32,a+PI,32,4,lilac);
-      }
-      blade(p,u,72+q*103,PI/2,100,8,blood);
-      for(let j=0;j<4;j++){
-        const X=u+20+j*24,Y=142+sin(t*6+j)*33;
-        p.book(X,Y,16);p.line(X-12,Y-3,X+9,Y+1,ink,4);
-      }
-    }else{
-      for(let j=-1;j<=1;j++)chain(p,x+7+j*87,194,u,166+j*19,22,t,blood,-58);
-      seal(p,u,156,43,t*3,lilac);eye(p,u,156,22,z,blood);
-    }
-  }
   function morph(p,s,a,b){
     const {x,t,event:e}=s;
     if(e.transition===2){
@@ -113,5 +96,5 @@ const SilentMalareth=(()=>{
       eye(p,x,116,12+38*a,1-b*.74,blood);
     }
   }
-  return {throne,front,attack,morph,swords};
+  return {throne,front,morph,swords};
 })();
