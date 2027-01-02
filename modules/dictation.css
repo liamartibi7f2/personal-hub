@@ -1042,3 +1042,243 @@ body:has(.dt-focus) .sidebar {
     flex-shrink: 0;
   }
 }
+/* Trạng thái game dùng chung cho mọi theme. Nạp sau dictation.css. */
+.dct:not(.dt-no-game) .dt-task:has(> .dt-primary) {
+  background: color-mix(in srgb, var(--gold) 13%, transparent);
+  border-radius: 10px;
+  padding: 10px 8px;
+}
+.dct .dt-task > svg.dt-icon { color: var(--good); width: 26px; height: 26px; }
+.dct .dt-task:has(> svg.dt-icon) strong { color: var(--muted); text-decoration: line-through; }
+.dct .dt-hangar ~ .dt-cards .dt-panel:not(:has(button)) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.dct .dt-hangar ~ .dt-actions:last-child > span {
+  flex: 1 1 170px;
+  padding: 16px;
+  text-align: center;
+  font-weight: 650;
+  color: var(--gold);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+}
+.dct progress {
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  margin-top: 14px;
+  border: 0;
+  border-radius: 99px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.dct progress::-webkit-progress-bar { background: transparent; }
+.dct progress::-webkit-progress-value { background: var(--accent); }
+.dct progress::-moz-progress-bar { background: var(--accent); }
+/* Cyberpunk: HUD đột nhập tín hiệu. Góc vát, vạch quét, đồng hồ chia nấc. */
+[data-theme='cyberpunk'] .dct {
+  --accent: #00f0ff; --on: #041014; --panel: #101019; --gold: #ffd23f;
+  --good: #39ff88; --error: #ff5c7a; --edge: #00f0ff2e; --round: 2px;
+  --hot: #ff2bd6;
+  --cut: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+}
+[data-theme='cyberpunk'] .dct :is(h1, h2, h3) {
+  font-family: 'Barlow Condensed', var(--font-body);
+  text-transform: uppercase; letter-spacing: 0.02em;
+}
+[data-theme='cyberpunk'] .dct :is(.dt-panel, .dt-card, .dt-map, .dt-hero, .dt-complete) {
+  border-radius: 0; clip-path: var(--cut);
+}
+[data-theme='cyberpunk'] .dct .dt-panel { border-left: 3px solid var(--accent); }
+[data-theme='cyberpunk'] .dct button { border-radius: 2px; }
+[data-theme='cyberpunk'] .dct .dt-primary { clip-path: polygon(0 0, 100% 0, 100% 68%, calc(100% - 12px) 100%, 0 100%); }
+[data-theme='cyberpunk'] .dct .dt-primary:focus-visible { clip-path: none; }
+[data-theme='cyberpunk'] .dct :is(.dt-hero, .dt-complete) {
+  border-color: var(--accent);
+  background:
+    repeating-linear-gradient(0deg, #00f0ff12 0 1px, transparent 1px 4px),
+    linear-gradient(90deg, #08080ff5, #12061fcc 40%, #ff2bd626),
+    url(./dictation/orbit.webp) 64% center / cover #08080f;
+}
+[data-theme='cyberpunk'] .dct .dt-hero h2 { text-shadow: 3px 0 var(--hot), -2px 0 var(--accent); }
+[data-theme='cyberpunk'] .dct .dt-ring {
+  background:
+    radial-gradient(closest-side, var(--panel) 74%, transparent 75%),
+    repeating-conic-gradient(transparent 0 12deg, var(--panel) 12deg 18deg),
+    conic-gradient(var(--accent) var(--pct), #00f0ff26 0);
+}
+[data-theme='cyberpunk'] .dct .dt-task i { border: 1px solid var(--hot); border-radius: 0; color: var(--hot); }
+[data-theme='cyberpunk'] .dct .dt-world i {
+  clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  border-radius: 0;
+}
+[data-theme='cyberpunk'] .dct .dt-map {
+  background:
+    linear-gradient(#00f0ff17 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, #00f0ff17 1px, transparent 1px) 0 0 / 32px 32px, #08080f;
+}
+[data-theme='cyberpunk'] .dct .dt-route { color: var(--hot); opacity: 0.9; }
+[data-theme='cyberpunk'] .dct .dt-bars button[aria-label] {
+  border-radius: 0;
+  background: repeating-linear-gradient(0deg, var(--accent) 0 6px, transparent 6px 8px);
+}
+/* Solar Zen: vườn đá và sổ đóng dấu. Vòng ensō, dấu son khi nhận thưởng. */
+[data-theme='solar-zen'] .dct {
+  --accent: #126058; --on: #fff; --panel: #fff; --gold: #944412;
+  --edge: #1e293b17; --round: 22px; --seal: #b3372c;
+}
+[data-theme='solar-zen'] .dct :is(h1, h2, h3) { font-family: 'Lora', Georgia, serif; font-weight: 500; letter-spacing: -0.01em; }
+[data-theme='solar-zen'] .dct button { border-radius: 99px; }
+[data-theme='solar-zen'] .dct .dt-cover { border-radius: var(--round); }
+[data-theme='solar-zen'] .dct :is(.dt-hero, .dt-complete) {
+  color: #16312f; --accent: #126058; --on: #fff; border-color: var(--edge);
+  background:
+    radial-gradient(circle at 78% 38%, #f2a65a 0 11%, #f7c98b55 11.3% 13%, transparent 13.3%),
+    radial-gradient(120% 55% at 85% 112%, #8fb3a5 0 55%, transparent 55.5%),
+    radial-gradient(100% 60% at 35% 125%, #bcd3c6 0 55%, transparent 55.5%),
+    linear-gradient(#fdfbf5, #eef5ef);
+}
+[data-theme='solar-zen'] .dct .dt-hero::before { display: none; }
+[data-theme='solar-zen'] .dct .dt-hero small { color: #126058; text-transform: none; letter-spacing: 0; }
+[data-theme='solar-zen'] .dct :is(.dt-hero, .dt-complete) p { color: #3d5553; }
+[data-theme='solar-zen'] .dct .dt-hero .dt-ghost { background: #ffffffcc; color: #16312f; border-color: #16312f40; }
+[data-theme='solar-zen'] .dct .dt-ring {
+  background:
+    radial-gradient(closest-side, var(--panel) 80%, transparent 81%),
+    conic-gradient(from 210deg, #1e293b var(--pct), #1e293b14 0 92%, transparent 0);
+  font-family: 'Lora', Georgia, serif;
+}
+[data-theme='solar-zen'] .dct .dt-task i { border-radius: 50%; }
+[data-theme='solar-zen'] .dct .dt-task > svg.dt-icon {
+  color: var(--seal); border: 2px solid var(--seal); border-radius: 6px;
+  padding: 3px; width: 32px; height: 32px; transform: rotate(-9deg);
+}
+[data-theme='solar-zen'] .dct .dt-world::after { display: none; }
+[data-theme='solar-zen'] .dct .dt-world::before { inset: 78% 0 -8%; background: radial-gradient(closest-side, #1e293b30, transparent); }
+[data-theme='solar-zen'] .dct .dt-world i {
+  border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%;
+  background: radial-gradient(circle at 32% 25%, #fff9, transparent 45%), color-mix(in srgb, var(--hue) 45%, #6b756f);
+  box-shadow: inset -5px -7px 12px #0003;
+}
+[data-theme='solar-zen'] .dct .dt-map {
+  color: #1e293b;
+  background: repeating-radial-gradient(ellipse at 50% 130%, transparent 0 15px, #8a7a5a26 15px 17px), #f4efe2;
+}
+[data-theme='solar-zen'] .dct .dt-map button { color: #1e293b; }
+[data-theme='solar-zen'] .dct .dt-map button small { color: #126058; }
+[data-theme='solar-zen'] .dct .dt-preview { background: #eef5ef; }
+[data-theme='solar-zen'] .dct .dt-bars button[aria-label] { border-radius: 99px 99px 4px 4px; }
+/* Lo-Fi Twilight: phòng nghe đĩa lúc chạng vạng. Bài học là đĩa than, nhiệm vụ là tracklist. */
+[data-theme='lofi-twilight'] .dct {
+  --accent: #d9b7ff; --on: #1f1830; --panel: #24283b; --gold: #ffb580;
+  --good: #b5dc8b; --edge: #c0caf51c; --round: 24px;
+}
+[data-theme='lofi-twilight'] .dct :is(h1, h2, h3) { font-family: 'Lora', Georgia, serif; font-style: italic; letter-spacing: 0; }
+[data-theme='lofi-twilight'] .dct button { border-radius: 99px; }
+[data-theme='lofi-twilight'] .dct .dt-cover { border-radius: var(--round); }
+[data-theme='lofi-twilight'] .dct :is(.dt-hero, .dt-complete) {
+  --accent: #ffd0a1; --on: #2a1a22; border-color: #bb9af74d;
+  background:
+    linear-gradient(90deg, #ffd9a014 1px, transparent 1px) 0 0 / 25% 100%,
+    radial-gradient(circle at 82% 24%, #ffe2b8 0 5%, #ffb58033 5.4% 12%, transparent 22%),
+    linear-gradient(#1f2140 0%, #4a3562 52%, #b5647a 82%, #ee9f74 100%);
+}
+[data-theme='lofi-twilight'] .dct .dt-hero::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 24%; z-index: -1;
+  background: #17172a;
+  clip-path: polygon(0 45%,8% 45%,8% 15%,15% 15%,15% 60%,27% 60%,27% 30%,33% 30%,33% 70%,48% 70%,48% 40%,56% 40%,56% 5%,61% 5%,61% 55%,74% 55%,74% 25%,85% 25%,85% 65%,93% 65%,93% 35%,100% 35%,100% 100%,0 100%);
+}
+[data-theme='lofi-twilight'] .dct .dt-hero small { color: #ffd9b0; text-transform: none; letter-spacing: 0; }
+[data-theme='lofi-twilight'] .dct .dt-ring {
+  background:
+    radial-gradient(closest-side, #ffb580 0 12%, var(--panel) 13% 66%, transparent 67%),
+    conic-gradient(var(--accent) var(--pct), transparent 0),
+    repeating-radial-gradient(circle, #10111c 0 2px, #33374f 2px 3px);
+  font-size: 14px;
+}
+[data-theme='lofi-twilight'] .dct .dt-ring b { background: var(--panel); border-radius: 99px; padding: 0 5px; }
+[data-theme='lofi-twilight'] .dct:not(.dt-no-game) .dt-panel:has(.dt-task) { counter-reset: track; }
+[data-theme='lofi-twilight'] .dct .dt-task { counter-increment: track; border-top-style: dashed; }
+[data-theme='lofi-twilight'] .dct .dt-task::before { content: 'A' counter(track); font: 600 12px var(--font-mono); color: var(--gold); }
+[data-theme='lofi-twilight'] .dct .dt-task i { border-radius: 50%; }
+[data-theme='lofi-twilight'] .dct .dt-world::after { display: none; }
+[data-theme='lofi-twilight'] .dct .dt-world i {
+  background:
+    radial-gradient(circle, #17172a 0 5%, var(--hue) 6% 32%, transparent 33%),
+    conic-gradient(from 40deg, transparent, #fff3 40deg, transparent 80deg 180deg, #fff2 220deg, transparent 260deg),
+    repeating-radial-gradient(circle, #10111c 0 2px, #2b2d42 2px 3px);
+  box-shadow: 0 5px 14px #0008;
+}
+[data-theme='lofi-twilight'] .dct .dt-bars button[aria-label] { background: linear-gradient(var(--gold), var(--accent)); border-radius: 99px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-theme='lofi-twilight'] .dct:not(.dt-lite) button:hover .dt-world i { transform: rotate(200deg); transition-duration: 1.2s; }
+}
+/* Ember Noir: đài thiên văn bằng đồng. Mặt đồng hồ khắc vạch, đinh tán, than hồng. */
+[data-theme='ember-noir'] .dct {
+  --accent: #ffc07d; --on: #24130a; --panel: #201917; --gold: #e8b45a;
+  --good: #a8d48a; --edge: #d9a4662e; --round: 6px; --brass: #b98a4e;
+}
+[data-theme='ember-noir'] .dct :is(h1, h2, h3) { font-family: 'Lora', Georgia, serif; font-weight: 600; letter-spacing: 0; }
+[data-theme='ember-noir'] .dct .dt-panel {
+  border-color: #b98a4e66;
+  box-shadow: inset 0 0 0 3px var(--panel), inset 0 0 0 4px #b98a4e33;
+  background:
+    radial-gradient(circle at 9px 9px, var(--brass) 0 2.5px, transparent 3px),
+    radial-gradient(circle at calc(100% - 9px) 9px, var(--brass) 0 2.5px, transparent 3px),
+    radial-gradient(circle at 9px calc(100% - 9px), var(--brass) 0 2.5px, transparent 3px),
+    radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--brass) 0 2.5px, transparent 3px),
+    var(--panel);
+}
+[data-theme='ember-noir'] .dct .dt-card { border-top: 3px solid var(--brass); }
+[data-theme='ember-noir'] .dct :is(.dt-hero, .dt-complete) {
+  --accent: #ffc07d; --on: #24130a; border: 2px solid var(--brass);
+  background:
+    repeating-radial-gradient(circle at 78% 50%, transparent 0 38px, #d9a46630 38px 39px),
+    radial-gradient(ellipse at 70% 120%, #ff7a2e70, transparent 55%),
+    linear-gradient(100deg, #140e0c, #2a1a13);
+}
+[data-theme='ember-noir'] .dct .dt-hero::before {
+  background:
+    radial-gradient(circle, #ffb066 1.5px, transparent 2.5px) 10px 20px / 137px 91px,
+    radial-gradient(circle, #ff7a2e 1px, transparent 2px) 60px 5px / 89px 127px;
+}
+[data-theme='ember-noir'] .dct .dt-hero small { color: #e8b45a; }
+[data-theme='ember-noir'] .dct .dt-ring {
+  width: 88px; border: 3px solid var(--brass);
+  background:
+    radial-gradient(closest-side, #17100e 66%, transparent 67%),
+    repeating-conic-gradient(#e8b45a 0 1.2deg, transparent 1.2deg 18deg),
+    radial-gradient(closest-side, transparent 80%, #17100e 81%),
+    conic-gradient(#ff8a3d var(--pct), #3a2a22 0);
+}
+[data-theme='ember-noir'] .dct .dt-task i { border: 1px solid var(--brass); border-radius: 50%; }
+[data-theme='ember-noir'] .dct .dt-task > svg.dt-icon {
+  color: #ffe3c4; background: #8f2f1f; border-radius: 50%; padding: 6px; width: 32px; height: 32px;
+}
+[data-theme='ember-noir'] .dct .dt-world::after { border-color: var(--brass) var(--brass) var(--brass); border-top-color: transparent; }
+[data-theme='ember-noir'] .dct .dt-world i {
+  background:
+    radial-gradient(circle at 30% 25%, #fff6, transparent 30%, #120a07d0 85%),
+    repeating-linear-gradient(0deg, #0000 0 10px, #0004 10px 12px),
+    color-mix(in srgb, var(--hue) 35%, var(--brass));
+}
+[data-theme='ember-noir'] .dct .dt-map {
+  border: 2px solid var(--brass);
+  background: repeating-radial-gradient(circle at 50% 50%, transparent 0 52px, #d9a46626 52px 53px), #17100e;
+}
+[data-theme='ember-noir'] .dct .dt-route { color: var(--gold); }
+[data-theme='ember-noir'] .dct .dt-bars button[aria-label] { border-radius: 2px; background: linear-gradient(#ffc07d, #b6461f); }
+
+/* Cắt & Học */
+.dct .dt-clip { display: grid; gap: 10px; }
+.dct .dt-clip video { width: 100%; max-height: 30vh; border-radius: 10px; }
+.dct .dt-clipwave { width: 100%; height: 60px; color: var(--accent); }
+
+.dct .dt-cliptube iframe { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; border-radius: 10px; }
+/* Trình phát YouTube nổi: không di chuyển trong DOM để iframe không bị tải lại. */
+.dct .dt-tube { position: fixed; right: 16px; bottom: 16px; z-index: 900; width: min(360px, 70vw); }
+.dct .dt-tube iframe { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; min-height: 200px; border: 1px solid var(--edge); border-radius: 12px; }
+.dct:has(> .dt-tube:not([hidden])) { padding-bottom: 240px; }
+@media (max-width: 768px) { .dct .dt-tube { right: 8px; bottom: 84px; } }

@@ -28,12 +28,7 @@ const SilentFinalStory=(()=>{
     [113700,'Observed','290 lần ta giết được ngươi. Chư thần vẫn phế truất ta.','shard'],
     [117900,'Kẻ Lưu Trữ','Còn một lần?']
   ];
-  const closing=[
-    [0,'Kẻ Lưu Trữ','Vô Tự Thiên Thư.','paper'],[3000,'Ký ức','Năm chương sách trở về.','wind'],
-    [6000,'Vương Điện','Những tương lai bị giam cầm vỡ tung.','shard'],[10100,'Trang cuối','Nét mực thuộc về người vừa viết nó.'],
-    [14400,'','', 'metal'],[16000,'Observed','Thì ra… đây là cảm giác không biết ngày mai.']
-  ];
-  function rows(id){return id===0?opening:id===1?SilentEpilogue.rows:closing}
+  function rows(id){return id===0?opening:id===1?SilentEpilogue.rows:SilentLastPage.lines}
   function cue(id,ms){
     const list=rows(id);let i=0;
     while(i+1<list.length&&ms>=list[i+1][0])i++;
@@ -142,5 +137,5 @@ const SilentFinalStory=(()=>{
     else SilentLastPage.draw(ctx,t,'',lite);
     ctx.p.box(0,0,640,16,ink);ctx.p.box(0,344,640,16,ink);
   }
-  return {paint,cue,mai,memory,flower,length:id=>[120000,70000,18000][id]};
+  return {paint,cue,mai,memory,flower,length:id=>[120000,70000,26000][id]};
 })();

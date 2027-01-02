@@ -5,7 +5,7 @@ const SilentFinalPhases=(()=>{
   const ink='#0a091c',gold='#ffd37b',white='#fff5dd',jade='#66ffda',red='#ff4168';
   const lines=[
     null,null,['Ở lần thứ 417, ngươi đã quỳ xuống.','Và rồi ta vẫn chết dưới tay ngươi.'],
-    ['Sắc Lệnh Cân Bằng. Tước quyền cai quản ngôn từ.','Những gì ta có hôm nay… là do chính ta giành lại.'],
+    ['Ta đã từng tước đi sức mạnh của ngươi.','Và ta đã học được cách tự mình giành lại nó.'],
     ['Tại sao… trong mọi tương lai…','kẻ phải biến mất luôn là ta?'],
     ['Không ngai vàng… Ngươi gọi đó là sống sao?','Tương lai tiếp theo… ngay cả ta cũng không biết.']
   ];
@@ -25,10 +25,10 @@ const SilentFinalPhases=(()=>{
     const scale=1.23+.10*airborne;
     const cx=x,cy=y-53*scale;
     if(k<.45){
-      if(!third){
+      if(!third&&gather>.012){
         for(let j=0;j<6;j++){
           const u=j%2?640:0,v=57+j*50;
-          SilentFallen.chain(p,u,v,u+(x-u)*gather,v+(cy+24-v)*gather,23,t,red,12);
+          SilentFallen.chain(p,u,v,u+(x-u)*gather,v+(cy+24-v)*gather,lite?9:Math.max(4,Math.ceil(19*gather)),t,red,12);
         }
         p.glow(x,cy,69,red,.41*gather);
       }
@@ -62,7 +62,7 @@ const SilentFinalPhases=(()=>{
         }
       }
       // Chain links turn into quills at the peak, then drift into the water.
-      for(let i=0;i<(lite?10:26);i++){
+      for(let i=0;i<(lite?7:18);i++){
         const z=sat((v-.08-(i%7)*.019)/.69);
         if(z===0||z===1)continue;
         const d=i%2?1:-1,theta=i*2.4+z*5;
@@ -77,10 +77,12 @@ const SilentFinalPhases=(()=>{
         }
       }
     }
+    SilentHeroAwakening.rise(p,s,cx,cy,k,third);
     p.oval(home,285,34-15*airborne,3,'#130e2388');
-    SilentFinalHero.draw(p,c,x,y,{rank,t,scale,lite,spread,quiet:true,
+    const tier=k<.45?(third?2:1):(third?3:2);
+    SilentFinalHero.draw(p,c,x,y,{rank:tier,t,scale,lite,spread,quiet:true,
       kneel:gather*.88+sin(land*PI)*.27,cast:airborne*.78,step:-airborne,
-      swing:rank===3?.42-airborne*1.37:null,pen:rank!==3});
+      swing:tier===3?.42-airborne*1.37:null,pen:tier!==3,reading:tier===2&&airborne>.2});
   }
   function draw(ctx,s){
     const {p,c}=ctx,{k,t,lite,home,floor,e}=s,f=e.transition;

@@ -136,6 +136,8 @@ const SilentLibrary = (() => {
     const souls=SilentSouls.open(storageKey);
     const war=SilentDivinity.open(storageKey);
     const finale=SilentFinalMatch.open(storageKey);
+    const observed=SilentObservedMemory.open(storageKey);
+    let loss=null,executionStart=0,spoken=-1;
     let resumeFrom=1;
     const story=()=>level===24?SilentFinalStory:level>=18?SilentWarStory:SilentHellStory;
     const journal=()=>level===24?finale:level>=18?war:souls;
@@ -259,7 +261,7 @@ const SilentLibrary = (() => {
     }
     function ready(index){
       cancelAnimationFrame(frame);
-      state='ready'; level=index;resumeFrom=1;
+      state='ready'; level=index;resumeFrom=1;loss=null;
       root.classList.toggle('fc-sl-final',level===24);
       $('.v-gauge [data-iv="-1"]').title=level===24?'Tăng Nhân tính · cân bằng với Thần tính':'Feeling · trả tên cho linh hồn';config=levels[level];audio.prepare(level);
       root.classList.toggle('fc-sl-hell',level>=12&&level<18);
@@ -339,7 +341,8 @@ const SilentLibrary = (() => {
       hp=total;hearts=5;remaining=duration;
       correct=attempts=speed=elapsed=0;event=null;
       action('pause').disabled=false;
-      match=createMatch();reserved=null;
+      match=createMatch();reserved=null;loss=null;
+      if(level===24)observed.start(match.battle,finale.data.won);
       if(level===24&&resumeFrom>1){
         hp=Math.ceil(total*config.gates[resumeFrom-2]);
         remaining=duration*(resumeFrom===3?.65:.3);
@@ -348,12 +351,13 @@ const SilentLibrary = (() => {
       perfect=true;
       introDuration=seenIntros.has(level)?750:audio.tracks[level]*1000;
       if(liteMode())introDuration=Math.min(introDuration,1080);
+      if(level===24&&match.battle.greeting)introDuration=Math.max(2800,introDuration);
       seenIntros.add(level);
       if(!stillMode()){
         state='intro';root.dataset.state=state;introStart=elapsed;audio.intro(introDuration);
         panel.innerHTML=`<div class="fc-sl-intro"><div><small>Chương ${level<4?'I':level<8?'II':level<12?'III':level<18?'IV':level===24?'VI':'V'} · ${config.place||'Thư viện cổ'}</small><h2>${config.name}</h2></div><button data-do="skip">Bỏ qua →</button></div>`;
         el('title').innerHTML=`<small>✦　CẤP ${level+1}　✦</small><b>${config.name}</b><span>${config.title||SilentCinematics.titles[level]}</span>`;
-        el('title').hidden=false;
+        el('title').hidden=level===24&&!!match.battle.greeting;
         action('skip').focus({preventScroll:true});
         hud();animate();
       }else play();
@@ -371,7 +375,9 @@ const SilentLibrary = (() => {
           <button class="fc-sl-primary" data-do="submit">Đánh ↵</button>
         </div>
         <div class="fc-sl-msg" role="status" data-el="message"></div><button data-do="scene" hidden>Bỏ qua ↵</button>`;
-      next();animate();
+      next();
+      if(level===24&&match.battle.greeting&&stillMode())el('message').textContent='Observed · '+match.battle.greeting;
+      animate();
     }
     function take(turn,exclude){
       if(retries.length && retries[0].after<=turn)return retries.shift().q;
@@ -448,7 +454,10 @@ const SilentLibrary = (() => {
         echoSlot:echo?match.battle.words.lastIndexOf(current.term):-1};
       if(level>=12)match.battle.hearts=hearts;
       event=match.resolve(base,hinted,current.term,hp,total,timeout,current,limit-spent);
-      if(level===24)finale.record(event,current,match.battle);
+      if(level===24){
+        observed.answer(match.battle,event,finale.data.misses.includes(current.card.id));
+        finale.record(event,current,match.battle);
+      }
       else if(level>=18)war.record(event,current);
       event.before=before;
       event.at=elapsed;event.letters=current.letters.slice(0,40);event.previousRatio=hp/total;
@@ -498,10 +507,28 @@ const SilentLibrary = (() => {
         retries.push({q:current,after:attempts+3});
         el('message').textContent=(timeout?'Hết giờ! ':'Chưa đúng. ')+'Đáp án là '+current.term+(event.guarded?' · Khiên đỡ đòn':'');
         state='miss';phaseEnd=elapsed+2000;
+        if(level===24&&!hearts){
+          const reason=timeout?(answer?'late':'silence'):'wrong';
+          loss=observed.lose(match.battle,reason,hp/total,current.term);
+        }
       }
       root.dataset.state=state;hud();staticScene=false;
       audio.answer(event,!hp,!hearts);
       if(state==='hit')el('turn').textContent='Lượt '+(attempts+1)+(match.battle.combo>=2?'  ·  ×'+match.battle.combo:'');
+    }
+    function executeLoss(){
+      // A battle timeout never submits an extra card. A fatal miss was
+      // already recorded when the last heart fell, before its 2 s feedback.
+      loss??=observed.lose(match.battle,'clock',hp/total,'');
+      save();
+      if(stillMode()){finish(false);return}
+      state=root.dataset.state='execution';executionStart=elapsed;spoken=-1;
+      event=null;staticScene=false;
+      panel.innerHTML='<div class="iv-film vi-execution"><div aria-live="polite"><small data-el="speaker"></small><p data-el="line"></p></div><button data-do="skip">Bỏ qua ↵</button></div>';
+      hud();audio.execution(loss);action('skip').focus({preventScroll:true});
+    }
+    function repaintLoss(healed){
+      if(level===24&&state==='result'&&loss)draw(0,hp/total,0,null,true,true,{defeat:loss,healed});
     }
     function finish(won){
       audio.clear();
@@ -536,6 +563,7 @@ const SilentLibrary = (() => {
         </div><div class="fc-sl-buttons">${level===24&&!won?finale.resume():''}<button data-do="retry">Đấu lại</button>
         <button class="fc-sl-primary" data-do="${advance?'advance':'levels'}">${advance?'Cấp '+(level+2)+' →':'Chọn cấp'}</button></div></div>
         <h3>${missed.size?'Từ cần ôn lại':'Không có từ sai'}</h3><ul></ul>`;
+      if(level===24&&!won&&loss)SilentRewriteFate.panel(panel,loss,finale.data.checkpoint);
       for(const q of missed.values()){
         const item=document.createElement('li');
         const b=document.createElement('b');b.textContent=q.term;
@@ -546,6 +574,7 @@ const SilentLibrary = (() => {
       if(level===23&&won)draw(17600,1,0,null,true,true,{film:4});
       if(level===17&&won)draw(30100,1,0,null,true,true,{film:3});
       action(advance?'advance':'retry').focus({preventScroll:true});
+      if(level===24&&loss)repaintLoss(false);
     }
     function timer(){
       const fraction=Math.max(0,1-(elapsed-startTime)/limit);
@@ -562,6 +591,10 @@ const SilentLibrary = (() => {
         return;
       }
       if(state==='ready'||state==='result'||state==='dawn')return;
+      if(state==='execution'){
+        if(stillMode()||elapsed-executionStart>=loss.duration)finish(false);
+        return;
+      }
       if(state==='intro'){
         if(stillMode()||elapsed-introStart>=introDuration)play();
         return;
@@ -571,10 +604,11 @@ const SilentLibrary = (() => {
       }
       if(state==='ask'){
         remaining=Math.max(0,remaining-delta);
-        if(!remaining){finish(false);return}
+        if(!remaining){if(level===24)executeLoss();else finish(false);return}
       }
       if(state==='ask' && elapsed-startTime>=limit)submit(true);
       if(state!=='ask' && elapsed>=phaseEnd){
+        if(level===24&&!hearts&&state!=='win'){executeLoss();return}
         if(state==='win'||!hearts||!remaining){finish(state==='win');return}
         if(state==='hit')unlock();else next();
       }
@@ -600,6 +634,16 @@ const SilentLibrary = (() => {
         }else if(still&&!force)return;
         draw(still?cue[0]:ms,1,0,null,still,lite,{film:film.id});
         return;
+      }
+      if(level===24&&loss&&state==='result'){repaintLoss(false);return}
+      if(state==='execution'){
+        const ms=elapsed-executionStart;
+        const cue=SilentDivineExecution.cue(loss,SilentDivineExecution.progress(loss,ms));
+        if(spoken!==cue.index){
+          spoken=cue.index;
+          el('speaker').textContent=cue.speaker;el('line').textContent=cue.line;
+        }
+        draw(ms,hp/total,0,null,false,lite,{execution:loss});return;
       }
       if(state==='ask')timer();
       if(el('clock').textContent!==clock(remaining))el('clock').textContent=clock(remaining);
@@ -646,6 +690,7 @@ const SilentLibrary = (() => {
     function skipScene(){
       if(paused||level<7)return;
       audio.cut();
+      if(state==='execution'){finish(false);return}
       if(state==='win'){elapsed=phaseEnd;finish(true)}
       else if(state==='morph'){event=null;next();animate()}
     }
@@ -666,6 +711,12 @@ const SilentLibrary = (() => {
       tick(performance.now());
       if(state==='ask')kind==='hint'?hint():submit(false);
     }
+    for(const type of ['pointerover','pointerout','focusin','focusout']){
+      panel.addEventListener(type,e=>{
+        if(!loss||state!=='result'||!e.target.closest('[data-do="retry"]'))return;
+        repaintLoss(type==='pointerover'||type==='focusin'&&e.target.matches(':focus-visible'));
+      },opts);
+    }
     root.addEventListener('click',e=>{
       const btn=e.target.closest('[data-do]');
       if(!btn||btn.disabled)return;
@@ -676,7 +727,7 @@ const SilentLibrary = (() => {
         case 'level': if(+btn.dataset.index<=cleared){ready(+btn.dataset.index);audio.ui()}break;
         case 'checkpoint': if(level===24&&finale.data.checkpoint){resumeFrom=finale.data.checkpoint;begin()}break;
         case 'start': case 'retry': resumeFrom=1;begin();break;
-        case 'skip': if(film)endFilm();else if(state==='intro')play();break;
+        case 'skip': if(film)endFilm();else if(state==='intro')play();else if(state==='execution')skipScene();break;
         case 'film': movie(+btn.dataset.iv,()=>ready(level));break;
         case 'stance': stance(+btn.dataset.iv);break;
         case 'upgrade': souls.buy(+btn.dataset.iv);el('forge').innerHTML=souls.menu(cleared);audio.ui();break;
@@ -696,7 +747,7 @@ const SilentLibrary = (() => {
         e.preventDefault();if(!e.repeat)stance(e.key==='ArrowUp'?1:-1);return;
       }
       if(!paused&&level>=7){
-        if(e.key==='Enter'&&(state==='win'||state==='morph')){
+        if(e.key==='Enter'&&(state==='win'||state==='morph'||state==='execution')){
           e.preventDefault();if(!e.repeat)skipScene();return;
         }
         if(e.target.matches('input')&&(state==='ask'||state==='hit')&&match.battle.mode==='pair'&&

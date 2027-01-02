@@ -151,15 +151,31 @@ const SilentAudioEvents=(()=>{
     if(l===24){
       const air=(...args)=>clip('air',...args);
       if(e.ultimate){
-        air('vi_wake',0,1.8,.78,.3,1.3);air('vi_wake',.94,1.85,1.24,-.23,.95);
-        fx('vi_gust',5.86,.63,.83,-.11,1.3);fx('vi_fracture',6.43,.68,.79,.2,2);
-        air('wind',6.22,1.52,.86,0,2.25);
-        fx('metal',.46,.65,.72,-.2);fx('paper',2.14,.63,1);
-        fx('wind',3,.65,.75);fx('charge',5.7,.76,.6);
-        for(let i=0;i<5;i++)boss('shard',6.5+i*.34,.46,.71+i*.13,(i-2)*.4);
-        fx('paper',9.87,.9,.73);fx('swish',12.88,.46,.62,0,.32);
-        fx('metal',14.36,.92,1.16);boss('depth',14.42,.84,.73);fx('water',16.5,.5,.9);
+        air('wind',.02,1.05,.72,.18,2.8);
+        boss('rumble',.2,.77,.68,.23,2.25);
+        for(let d of [-1,1])fx('metal',2.25+d*.09,.51,d>0?.76:1.36,d*.51,.68);
+        for(let j=0;j<4;j++)fx('water',2.51+j*.46,.4,1.18-j*.063,-.46+j*.08,.41);
+        boss('swish',3.89,.75,.73,.4,.87);fx('metal',4.86,.94,.69,-.15);
+        air('vi_wake',4.88,1.89,.72,-.48,1.17);
+        for(let j=0;j<3;j++){
+          fx('wings',6.22+j*.41,.63,.79+j*.098,j%2?.31:-.31);
+          air('vi_gust',6.28+j*.41,.91,.76+j*.09,0,1);
+        }
+        fx('charge',7.53,.8,.65);fx('paper',8.63,.85,.82);
+        for(let j=0;j<5;j++)boss('shard',10.29+j*.44,.38,.7+j*.12,(j-2)*.36);
+        fx('paper',13.72,.64,.8);fx('flap',15.03,.78,.83);
+        for(let j=0;j<5;j++)fx('paper',16.15+j*.46,.29,1.41+j*.062,(j-2)*.14,.3);
+        fx('swish',20.44,.6,.66,-.17,.68);
+        fx('metal',21.35,.89,1.16);boss('depth',21.41,.9,.73);fx('vi_fracture',21.53,.76,.72,.27,1.46);
+        fx('water',23.48,.48,.86);fx('water',25.5,.31,1.2,-.1,.44);
       }else{
+        if(e.ok){
+          fx('flap',.02,.3,.95,-.46,.34);
+          if(e.skill===8){fx('metal',hit-.17,.42,1.42,-.43,.33);fx('metal',hit+.09,.42,.71,.18,.32)}
+          if(e.skill===7)for(let j=0;j<4;j++)fx('shard',.04+j*.078,.22,.9+.14*j,-.32+j*.17,.31);
+          if(e.skill===6)fx('water',hit,.54,.83,-.15,.55);
+          if(e.awakening)fx('wings',hit,.57,.71,0,.69);
+        }
         if(e.form===5){
           fx('metal',hit,e.reflect?.84:.55,e.reflect?1.34:.87,0,.57);
           if(e.sunder)boss('vi_fracture',hit+.18,.86,.87,.28,1.2);

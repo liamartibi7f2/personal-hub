@@ -95,7 +95,8 @@ const SilentArchivist=(()=>{
     if(o.twin){
       const l=a-19-cast*7,m=b-34+sin(o.swing)*10;
       stroke(a-9,b-39,l,m,ink,7);stroke(a-8,b-40,l,m,sea,4);
-      sword(l,m,3.7-o.swing,33,sand);
+      if(rig&&o.regalia.offhand)o.regalia.offhand(rig,l,m);
+      else sword(l,m,3.7-o.swing,33,sand);
     }
     if(o.reading){
       const l=a-17,m=b-34;
@@ -109,6 +110,7 @@ const SilentArchivist=(()=>{
     stroke(j-5,z-3,j-3,z+3,seam,2);
     const tx=j+15+cast*8,ty=z-20+cast*13+bow*22;
     stroke(a+3,b-31,a+5,b-34,'#9f4760');stroke(a+5,b-34,a+9,b-32,'#bf774f');
+    if(rig&&o.regalia.hand)return o.regalia.hand(rig,j,z);
     if(o.swing!=null)sword(j,z,o.swing,34-drawBack*24,o.twin?'#91d6ff':shade);
     else if(o.pen||o.feeling){
       shape(ink,j,z,tx-10,ty-4,tx+3,ty-6,tx,ty+4);

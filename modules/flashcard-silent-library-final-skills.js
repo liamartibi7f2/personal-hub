@@ -20,23 +20,16 @@ const SilentFinalSkills=(()=>{
       SilentFinalPhases.ascend(p,c,s,echo);
       return;
     }
-    const cast=still||!e?.ok?0:max(0,1-abs(impact+.053)*3.6);
-    const slash=cast&&[2,4,5,8].includes(e.skill),dash=slash?cast:0;
-    const kick=dash*(phase===5?165:193),lift=phase===5?5:34;
-    const hurt=attack?max(0,1-abs(impact-.12)*3):0;
-    // A short upsweep leads the weapon, with a softer return after contact.
-    const beat=!still&&e?.ok&&rank>1?
-      SilentPalace.ease((impact+.29)/.25)*(1-SilentPalace.ease((impact-.02)/.45)):0;
-    const pose={t,rank,scale:1.23,spread:beat*(slash?.63:.46),lite:s.lite,cast,dash,hurt,down:b.lost,reading:cast&&!slash,pen:!slash&&rank<3,
-      drawBack:cast*(impact<-.09?.54:0),swing:slash?-1.44+2.06*SilentPalace.ease((impact+.2)*4):rank===3?.42:null};
+    const {x,y,model:pose,hurt,dash}=SilentHeroTechniques.pose(s);
+    const kick=x-home,lift=floor-y;
     if(!still&&dash>.11&&!s.lite){
       echo.data.fill(0);
-      p.on(echo,()=>SilentFinalHero.draw(p,echo,120,131,{...pose,spread:0,lite:true,quiet:true}));
+      p.on(echo,()=>SilentFinalHero.shade(p,echo,120,131,{...pose,spread:0,lite:true,quiet:true}));
       for(let j=1;j<=3;j++){
-        p.fade(.21/j,()=>c.blit(echo,home+kick*(1-j*.24)-120,floor-lift*cast-131));
+        p.fade(.21/j,()=>c.blit(echo,home+kick*(1-j*.24)-120,floor-lift-131));
       }
     }
-    const x=home+kick-19*hurt,y=floor-lift*cast-beat*7;
+    SilentHeroAwakening.wave(p,s,x,y,pose.spread);
     p.oval(x,floor-1,37,4,'#100d2e83');
     if(b.stance&&b.asking)p.ring(home,floor-4,47+sin(t*6)*3,7,b.stance>0?gold:jade);
     SilentFinalHero.draw(p,c,x,y,pose);
@@ -45,18 +38,9 @@ const SilentFinalSkills=(()=>{
   function draw(p,s){
     const {e,impact,dt,x,y,t,home,floor,lite}=s;
     if(impact>.63)return;
-    SilentRepertoire.draw(p,s);
-    const col=[null,jade,gold,violet][e.rank],z=SilentPalace.sat(dt/e.contact);
-    if(e.rank>1&&impact<=.1){
-      const u=home+(x-home)*z,v=floor-46+(y-floor+46)*z;
-      for(let d of [-1,1]){
-        const a=t*9+d*2.1;
-        const q=u+sin(a)*12,h=v+cos(a)*23;
-        p.line(q,h,q-50,h+cos(a-1)*21,d<0?col:light,2);
-        p.gem(q,h,6,d<0?col:jade);
-      }
-      if(e.rank===3)SilentObserved.sword(p,u-23,v+10,-.21,65,violet,4);
-    }
+    SilentHeroTechniques.draw(p,s);
+    SilentHeroAwakening.special(p,s,x,y);
+    const col=[null,jade,gold,violet][e.rank];
     burst(p,x,y,impact/.49,col,lite?12:24*e.rank);
     if(impact>=0&&impact<.58){
       const g=impact/.58;

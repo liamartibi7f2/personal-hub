@@ -12,14 +12,21 @@ const SilentDivineClash=(()=>{
     const id=action?(e.art??e.move??0):b.art??0;
     const approach=action?ease((dt/e.contact-.26)/.74):0;
     const wind=action?sin(sat(dt/e.contact)*Math.PI):0;
+    // A short blade bind affects the pose, never the type-in or scene clock.
+    const counterAge=impact-(block?.07:0);
     const release=action?ease((impact-(block?.105:.045))/(fail?.84:.47)):1;
-    const lock=approach*(1-release),recoil=action?sin(sat(impact/(fail?.93:.46))*Math.PI):0;
-    const jump=fast&&!block?wind*31:0;
-    const h=181+34*lock-17*wind-(fail?recoil*76:0),v=286-jump-(fail?recoil*26:0);
+    const lock=approach*(1-release),recoil=action?sin(sat(counterAge/(fail?.93:.46))*Math.PI):0;
+    const moon=action&&e.skill===8,plunge=action&&e.skill===2;
+    const guard=block&&SilentHeroCounter.school(id)==='guard';
+    const jump=wind*(plunge?79:moon?43:block?14:fast?31:0);
+    const cross=moon&&e.stage>0?recoil*95:0;
+    const flip=moon&&e.stage>0?ease((impact-.025)/.46)*Math.PI*2:0;
+    const evade=block&&e.stage===2?wind:0;
+    const h=181+34*lock-17*wind-(fail?recoil*76:0)+cross+evade*55,v=286-jump-evade*68-recoil*(fail?26:moon?81:0);
     const x=451-10*lock+wind*53+(fail?-recoil*92:recoil*38);
     const y=284-((id===1||id===4||id===11)?wind*52:0);
     const hp=Math.round((action&&impact<0?e.hpBefore??ratio:ratio)*1000)/1000;
-    const swing=-.52-1.27*wind+.64*recoil;
+    const swing=-.52-(plunge?1.96:1.27)*wind+(moon?1.48:.64)*recoil;
     const angle=2.74+.54*lock+wind*1.52-recoil*.68;
     const stage=action?e.stage:b.stage;
     const cx=312,cy=208;
@@ -37,10 +44,20 @@ const SilentDivineClash=(()=>{
         p.line(u+d*50,n,u+d*(52+wind*(37+j*9)),n,j%2?'#77749d':'#b43e52');
       }
     }
+    const open=block?lock:moon?lock*.86:plunge?wind*.83:fast?wind*.42:0;
+    SilentHeroAwakening.wave(p,s,h,v,open);
+    if(action)SilentHeroAwakening.special(p,s,h,v-59);
     SilentObserved.draw(p,c,x,y,{phase:5,t,hp,angle,step:lock,attack:lock,hit:fail?0:recoil,
       reach:fail?recoil:id>=1&&id<=5?wind:0,guard:id===4?lock:wind,void:stage===2});
-    SilentFinalHero.draw(p,c,h,v,{t,rank:3,scale:1.23,pen:true,quiet:true,lite,step:lock,cast:lock,
-      swing:action?swing:undefined,dash:lock,spread:block?lock:fast?wind*.42:0,hurt:fail?recoil:0,kneel:fail?ease(impact/.36)*(1-ease((impact-.9)/.34)):0});
+    SilentFinalHero.draw(p,c,h-47*sin(flip),v-47*(1-cos(flip)),{t,rank:3,scale:1.23,pen:true,quiet:true,lite,step:lock,cast:lock,
+      swing:action&&e.skill!==0?swing:undefined,offAngle:moon?3.41+wind*2-recoil*2.88:undefined,
+      angle:plunge?.38*wind:moon?flip-.24*recoil:fail?-.38*recoil:0,combo:b.combo,wounded:b.hearts===1,
+      dash:lock,spread:open,guardWing:guard?lock:0,hurt:fail?recoil:0,kneel:fail?ease(impact/.36)*(1-ease((impact-.9)/.34)):0});
+    if(evade>.2&&!lite){
+      p.line(153,218,h,v-53,jade);
+      p.ring(h,v-54,41,9,gold);
+    }
+    if(action)SilentHeroCounter.draw(p,s,id,h,v,lock,wind,recoil);
     if(action&&impact>-.15&&impact<.29){
       const z=ease((impact+.15)/.44);
       p.fade(1-z,()=>{

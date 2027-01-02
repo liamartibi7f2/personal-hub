@@ -14,3 +14,20 @@
 }
 .fc-sl-final .fc-sl-path:last-of-type nav{grid-template-columns:1fr}
 .fc-sl-final .fc-sl-path:last-of-type button{border-color:#bb8953}
+
+.fc-sl-final[data-state="result"]:has(.vi-defeat) .fc-sl-hud,
+.fc-sl-final[data-state="execution"] .fc-sl-hud { visibility:hidden; }
+.fc-sl-final .vi-execution { display:flex; align-items:center; gap:12px; justify-content:space-between; min-height:75px; border-left:3px solid #d59964; }
+.fc-sl-final .vi-execution button { flex-shrink:0; }
+.fc-sl-final .vi-execution p { margin:4px 0; font-size:clamp(14px,2.4cqi,17px); overflow-wrap:anywhere; }
+.fc-sl-final .vi-execution small { text-transform:uppercase; letter-spacing:.14em; }
+.fc-sl-final .vi-defeat { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; }
+.fc-sl-final .vi-defeat .fc-sl-buttons { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+.fc-sl-final .vi-defeat [data-do="retry"] { grid-area:1/1/2/3; background:#ffe1a1; color:#281427; border:1px solid #ffedcb; }
+.fc-sl-final .vi-defeat [data-do="checkpoint"] { grid-column:1/3; }
+.fc-sl-final .vi-defeat [data-do="retry"]:is(:hover,:focus-visible) { background:#8effdd; }
+.fc-sl-final .vi-defeat p { white-space:normal; }
+@container (max-width:560px) {
+  .fc-sl-final .vi-defeat { grid-template-columns:1fr; }
+  .fc-sl-final .vi-execution { flex-direction:column; align-items:stretch; }
+}

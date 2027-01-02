@@ -135,8 +135,10 @@ const SilentAudio=(()=>{
         // Let the final word arrive in near silence, then leave the cut to steel.
         g.linearRampToValueAtTime(.88,now+.45);
         g.linearRampToValueAtTime(1.08,now+6.1);
-        g.linearRampToValueAtTime(.52,now+10.2);
-        g.linearRampToValueAtTime(0,now+13.12);
+        g.linearRampToValueAtTime(.78,now+10);
+        g.linearRampToValueAtTime(1.04,now+14.8);
+        g.linearRampToValueAtTime(.43,now+16.1);
+        g.linearRampToValueAtTime(0,now+20.17);
         return;
       }
       const hit=now+e.contact;
@@ -209,6 +211,10 @@ const SilentAudio=(()=>{
       if(round===24)accent(e);
       cues(SilentAudioEvents.action(round,e,kill,lost),'event');
     }
+    function execution(loss){
+      clear();unlock();
+      if(ctx)cues(SilentDivineExecution.sound(loss),'event');
+    }
     function ui(){
       unlock();stop(v=>v.tag==='ui');
       emit('ui','paper',0,.9,1.4,-.1,.28,'ui');
@@ -222,7 +228,7 @@ const SilentAudio=(()=>{
       unlock();
       if(key==='ending')return emit('music',key,0,1,1,0,33,'intro');
       emit('boss',key,0,.76,.8,0,1.85)}
-    return {prepare,intro,combat,score,answer,scene,pause,resume,clear,ui,destroy,unlock,tracks,
+    return {prepare,intro,combat,score,answer,execution,scene,pause,resume,clear,ui,destroy,unlock,tracks,
       cut:()=>{
         stop(v=>v.tag==='event');
         if(round===24&&duck&&ctx){

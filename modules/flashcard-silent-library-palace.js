@@ -238,13 +238,26 @@ const SilentPalace=(()=>{
     const echo=p.layer(224,160);
     const ctx={p,c,backdrop,mirror,cache,echo,weather};
     let pressure=0,trim=false;
+    function measure(started){
+      const cost=performance.now()-started;
+      pressure=max(0,min(30,pressure+(cost>12.8?6:cost<9.7?-1:0)));
+      if(pressure>=6)trim=true;
+      else if(pressure===0)trim=false;
+    }
     return (ms,ratio,charge,e,still,lite,b)=>{
       const t=ms/1000;
+      if(b.execution){
+        const started=performance.now();
+        SilentDivineExecution.draw(ctx,b.execution,ms,lite||trim);
+        if(!lite)measure(started);
+        return;
+      }
+      if(b.defeat)return SilentRewriteFate.card(ctx,b.defeat,b.healed);
       // Reduced motion samples inside the shot, past the cut's flash frame.
       if(b.film!=null)return SilentFinalStory.paint(ctx,b.film,still?t+.95:t,lite||still);
       const started=performance.now();
       const dt=e?(ms-e.at)/1000:100,impact=dt-(e?.contact||0);
-      if(e?.ultimate)return SilentLastPage.draw(ctx,still?18:dt,e.term,lite);
+      if(e?.ultimate)return SilentLastPage.draw(ctx,still?26:dt,e.term,lite,b.words,e.pastDeaths);
       const k=!still&&b.morph?sat(dt*1000/e.sceneMs):0;
       const phase=b.morph&&k<.45&&!still?e.form:b.phase,rank=phase>=5?3:phase>=3?2:1;
       const home=phase===5?181:115,floor=286,x=phase===4?418:phase===5?451:445,y=[0,159,135,145,151,224][phase];
@@ -253,7 +266,7 @@ const SilentPalace=(()=>{
       const entry=b.entry??1;
       // Drop secondary particles when the last frames exceeded the budget.
       // Never skip a movement, impact, contact frame or interaction.
-      const reduced=lite||trim;
+      const reduced=lite||trim||(!still&&k>.4&&k<.49);
       const s={x,y,i:5,t,dt,impact,home,floor,lite:reduced,e,phase,rank,hit,attack,still,k,b};
       const field=weather.frame(s,charge,entry);
       if(field&&phase===5&&e?.form===5){
@@ -282,17 +295,13 @@ const SilentPalace=(()=>{
           if(k>0)SilentFinalPhases.draw(ctx,s);
         }
       }
-      if(!still&&!lite){
-        const cost=performance.now()-started;
-        pressure=max(0,min(30,pressure+(cost>14?6:cost<11?-1:0)));
-        if(pressure>=(phase===5?6:12))trim=true;
-        else if(pressure===0)trim=false;
-      }
+      if(!still&&!lite)measure(started);
       if(entry<1){
         const r=round(320*(1-ease(entry*3)));
         if(r){p.box(0,0,r,360,ink);p.box(640-r,0,r,360,ink)}
         p.box(0,0,640,360,'#08051c56');
-        if(entry>.13&&entry<.63&&phase===1){
+        if(b.greeting)SilentRewriteFate.intro(p,entry,b.greeting);
+        else if(entry>.13&&entry<.63&&phase===1){
           const alpha=min(1,(entry-.13)*12,(.63-entry)*12);
           p.fade(alpha,()=>{
             p.text('Ở lần cuối, ta đã sống.',320,132,ivory,21);

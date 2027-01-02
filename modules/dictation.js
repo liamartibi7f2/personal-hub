@@ -365,7 +365,7 @@ const dictationModule = (() => {
     return `<article class="dt-card">${ib('star:' + l.id, 'star', t('Favorite', 'Yêu thích'), fav ? 'dt-fav dt-flat' : 'dt-flat')}<button type="button" class="dt-cover" data-act="start:${esc(l.id)}">${planet(l.art)}<small>${esc(l.topic)} · ${esc(l.level)}</small><strong>${esc(l.title)}</strong><span>${esc(l.accent)} · ${l.lines.length} ${t('lines', 'câu')} ${p?.completed ? '✓' : p ? '· ' + (p.i + 1) + '/' + l.lines.length : ''}</span></button>${l.custom ? `<div class="dt-actions">${b('edit:' + l.id, t('Edit', 'Sửa'), 'dt-flat', 'edit')}${b('delete:' + l.id, t('Remove', 'Xóa'), 'dt-flat')}</div>` : ''}</article>`;
   }
   function header() {
-    return `<header class="dt-header"><h1>${icon('wave')}Dictation</h1><div class="dt-actions">${s.settings.game ? b('go:hangar', `${dust()} <span>Stardust</span>`, 'dt-dust dt-flat', 'spark') : ''}${ib('settings', 'settings', t('Settings', 'Cài đặt'))}${b('create', t('New lesson', 'Tạo bài'), 'dt-primary', 'plus')}</div></header>
+    return `<header class="dt-header"><h1>${icon('wave')}Dictation</h1><div class="dt-actions">${s.settings.game ? b('go:hangar', `${dust()} <span>Stardust</span>`, 'dt-dust dt-flat', 'spark') : ''}${ib('settings', 'settings', t('Settings', 'Cài đặt'))}${b('clip', t('Clip & Learn', 'Cắt & Học'), '', 'headset')}${b('create', t('New lesson', 'Tạo bài'), 'dt-primary', 'plus')}</div></header>
  <nav class="dt-nav">${tabs()
    .map(([id, ic, title]) => b('go:' + id, title, page === id ? 'dt-selected' : '', ic))
    .join('')}</nav>`;
@@ -559,6 +559,427 @@ const dictationModule = (() => {
       'settings',
     );
   }
+  // YouTube: phát đúng mốc qua IFrame API, không tải audio/video về.
+  let tube = null,
+    tubeBox = null,
+    tubeTimer = 0,
+    ytLoad = null;
+  function ytApi() {
+    return (ytLoad ??= new Promise((resolve, reject) => {
+      if (window.YT?.Player) return resolve(window.YT);
+      const fail = () => {
+        ytLoad = null;
+        tag.remove();
+        reject(Error(t('Cannot reach YouTube', 'Không kết nối được YouTube')));
+      };
+      const tag = document.createElement('script'),
+        previous = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        previous?.();
+        clearTimeout(timer);
+        resolve(window.YT);
+      };
+      const timer = setTimeout(fail, 12000);
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.onerror = () => {
+        clearTimeout(timer);
+        fail();
+      };
+      document.head.append(tag);
+    }));
+  }
+  async function ytOpen(box, id, ended) {
+    if (location.protocol === 'file:')
+      throw Error(
+        t(
+          'YouTube cannot play from a file:// page. Open the app through http://localhost or GitHub Pages.',
+          'YouTube không phát được khi mở app bằng file://. Hãy mở qua http://localhost hoặc GitHub Pages.',
+        ),
+      );
+    const YT = await ytApi();
+    const slot = document.createElement('div');
+    box.replaceChildren(slot);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error(t('YouTube did not respond', 'YouTube không phản hồi'))), 12000);
+      new YT.Player(slot, {
+        host: 'https://www.youtube-nocookie.com',
+        videoId: id,
+        playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+        events: {
+          onReady: (e) => {
+            clearTimeout(timer);
+            resolve(e.target);
+          },
+          onStateChange: (e) => e.data === 0 && ended?.(),
+          onError: () => {
+            clearTimeout(timer);
+            const err = Error(t('This video cannot be embedded', 'Video này không cho phát nhúng hoặc không tồn tại'));
+            reject(err);
+            msg(err.message);
+          },
+        },
+      });
+    });
+  }
+  // getCurrentTime còn trả mốc cũ ngay sau seekTo, nên giữ mốc đích đến khi player tới nơi.
+  let seek = null;
+  function tubeTime() {
+    const now = tube.getCurrentTime() || 0;
+    if (seek && Math.abs(now - seek.to) > 1 && Date.now() - seek.at < 3000) return seek.to;
+    seek = null;
+    return now;
+  }
+  // "deck" là thứ media.play điều khiển: thẻ video của máy hoặc trình phát YouTube.
+  const deck = {
+    ended: null,
+    update: null,
+    get currentTime() {
+      return tube ? tubeTime() : video.currentTime;
+    },
+    set currentTime(v) {
+      if (!tube) video.currentTime = v;
+      else {
+        seek = { to: v, at: Date.now() };
+        tube.seekTo(v, true);
+      }
+    },
+    get duration() {
+      return tube ? tube.getDuration() || NaN : video.duration;
+    },
+    set playbackRate(v) {
+      if (tube) tube.setPlaybackRate(v);
+      else video.playbackRate = v;
+    },
+    set onended(fn) {
+      this.ended = fn;
+      video.onended = tube ? null : fn;
+    },
+    set ontimeupdate(fn) {
+      this.update = fn;
+      video.ontimeupdate = tube ? null : fn;
+    },
+    set src(v) {
+      video.src = v;
+    },
+    removeAttribute(name) {
+      video.removeAttribute(name);
+    },
+    load() {
+      video.load();
+    },
+    pause() {
+      tube?.pauseVideo();
+      video.pause();
+    },
+    play() {
+      if (!tube) return video.play();
+      tube.playVideo();
+      return Promise.resolve();
+    },
+  };
+  const tubed = (l) => !l.file && !l.direct && !l.track && !!youtubeId(l.url) && l.lines.some((r) => r.end != null);
+  function tubeClose() {
+    clearInterval(tubeTimer);
+    tube?.destroy();
+    tube = seek = null;
+    if (tubeBox) {
+      tubeBox.replaceChildren();
+      tubeBox.hidden = true;
+    }
+  }
+  async function tubeLoad(l) {
+    const ticket = lifetime;
+    tubeClose();
+    tubeBox.hidden = false;
+    const player = await ytOpen(tubeBox, youtubeId(l.url), () => deck.ended?.());
+    if (ticket !== lifetime || page !== 'practice' || L() !== l) {
+      player.destroy();
+      return;
+    }
+    tube = player;
+    mediaReady = true;
+    video.hidden = true;
+    drawWave();
+    tubeTimer = setInterval(() => {
+      deck.update?.();
+      const time = tubeTime(),
+        total = deck.duration;
+      if ($('[name=seek]') && total) $('[name=seek]').value = (1000 * time) / total;
+      if ($('.dt-elapsed')) $('.dt-elapsed').textContent = fmt(time);
+    }, 250);
+  }
+
+  // Nhận SRT/VTT hoặc bản chép lời sao chép từ YouTube (mốc "1:05" rồi tới câu).
+  function clipParse(raw) {
+    if (raw.includes('-->')) return C.parse(raw);
+    const rows = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const m = line.trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\s+(.*))?$/);
+      if (m) rows.push({ start: +(m[1] || 0) * 3600 + +m[2] * 60 + +m[3], text: m[4] || '' });
+      else if (rows.length && line.trim()) rows.at(-1).text += ' ' + line.trim();
+    }
+    const full = rows.filter((r) => r.text.trim());
+    return full.map((r, i) => ({
+      start: r.start,
+      end: full[i + 1]?.start > r.start ? Math.min(full[i + 1].start, r.start + 15) : r.start + 5,
+      role: 'A',
+      text: r.text.trim().slice(0, 1500),
+    }));
+  }
+  // Cắt & Học: chọn đoạn A–B (tối đa 20 phút) của file, lấy phụ đề trong đoạn, tạo bài.
+  const CLIP_MAX = 1200;
+  let clip = null;
+  const clipStamp = (v) => {
+    const ms = Math.round(v * 1000),
+      two = (n) => String(n).padStart(2, '0');
+    return `${two(Math.floor(ms / 3600000))}:${two(Math.floor(ms / 60000) % 60)}:${two(Math.floor(ms / 1000) % 60)}.${String(ms % 1000).padStart(3, '0')}`;
+  };
+  function clipper() {
+    closeClip();
+    clip = { a: 0, b: 0, duration: 0, subs: [] };
+    modal(
+      t('Clip & Learn', 'Cắt & Học'),
+      `${sel('clipsource', [['youtube', t('YouTube link', 'Link YouTube')], ['file', t('File on this device', 'File trên máy')]], 'youtube', t('Source', 'Nguồn'))}
+ <div data-from="youtube">${fld('cliplink', t('YouTube link', 'Link YouTube'), '', 'type="url" placeholder="https://www.youtube.com/watch?v=…"')}${b('clipopen', t('Open video', 'Mở video'), '', 'play')}</div>
+ <label data-from="file" hidden>${t('Audio or video file', 'File audio hoặc video')}<input type="file" name="clipfile" accept="audio/*,video/*"></label>
+ <div class="dt-clip" hidden><div class="dt-cliptube" data-from="youtube"></div><video data-from="file" controls playsinline preload="metadata" hidden></video><svg class="dt-clipwave" viewBox="0 0 960 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+ <label>A<input type="range" name="a" min="0" step="0.1" value="0"></label><label>B<input type="range" name="b" min="0" step="0.1" value="0"></label>
+ <strong class="dt-cliprange" aria-live="polite"></strong>
+ <div class="dt-actions">${b('clipmark:a', t('Set A here', 'Đặt A tại đây'))}${b('clipmark:b', t('Set B here', 'Đặt B tại đây'))}${b('clipplay', t('Preview segment', 'Nghe thử đoạn'), '', 'play')}</div></div>
+ <label>${t('Subtitles of the whole file (SRT / VTT)', 'Phụ đề của cả file (SRT / VTT)')}<input type="file" name="clipsubs" accept=".srt,.vtt,.txt"></label>
+ <label>${t('Or paste them (YouTube transcript works)', 'Hoặc dán vào đây (dán bản chép lời của YouTube cũng được)')}<textarea name="clipraw" rows="3" maxlength="600000"></textarea></label>
+ <label>${t('Lines in this segment · edit before saving', 'Câu trong đoạn · sửa trước khi lưu')}<textarea name="script" rows="7" maxlength="600000"></textarea></label>
+ ${fld('title', t('Title', 'Tên bài'), '', 'maxlength="120" required')}<p role="alert"></p>`,
+      t('Learn this segment', 'Học đoạn này'),
+      'clip',
+    );
+    dialog.addEventListener('close', closeClip, { once: true });
+  }
+  function closeClip() {
+    clearInterval(clip?.timer);
+    clip?.tube?.destroy();
+    const box = $('.dt-cliptube');
+    box?.replaceChildren();
+    if (clip?.url) {
+      const v = $('.dt-clip video');
+      if (v) {
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      }
+      URL.revokeObjectURL(clip.url);
+    }
+    clip = null;
+  }
+  function clipShow() {
+    $('[name=a]').value = clip.a;
+    $('[name=b]').value = clip.b;
+    $('.dt-cliprange').textContent = `${fmt(clip.a)} → ${fmt(clip.b)} · ${fmt(clip.b - clip.a)} / ${fmt(CLIP_MAX)}`;
+    const x = (v) => (960 * v) / clip.duration;
+    $('.dt-clipwave').innerHTML =
+      `<rect x="${x(clip.a)}" width="${x(clip.b - clip.a)}" height="60" fill="currentColor" opacity=".22"/>` +
+      (clip.points || [])
+        .map((p, i) => `<rect x="${i * 10 + 2}" y="${30 - p * 28}" width="6" height="${Math.max(2, p * 56)}" fill="currentColor"/>`)
+        .join('');
+  }
+  // Giữ 0 <= A < B <= duration và B - A <= 20 phút; đầu đang kéo được ưu tiên.
+  function clipSet(end, value) {
+    const d = clip.duration,
+      v = Math.min(d, Math.max(0, value));
+    if (end === 'a') {
+      clip.a = Math.min(v, d - 0.5);
+      clip.b = Math.max(clip.a + 0.5, Math.min(clip.b, clip.a + CLIP_MAX));
+    } else {
+      clip.b = Math.max(v, 0.5);
+      clip.a = Math.min(clip.b - 0.5, Math.max(clip.a, clip.b - CLIP_MAX));
+    }
+    clipShow();
+  }
+  // Lấy các câu có điểm giữa nằm trong đoạn. Mốc vẫn theo file gốc nên không phải cắt file.
+  function clipLines() {
+    if (!clip?.duration || !clip.subs.length) return;
+    $('[name=script]').value = clip.subs
+      .filter((r) => (r.start + r.end) / 2 >= clip.a && (r.start + r.end) / 2 < clip.b)
+      .map((r) => `${clipStamp(r.start)} --> ${clipStamp(r.end)}\n${r.role}: ${r.text}`)
+      .join('\n\n');
+  }
+  async function clipChange(el) {
+    const current = clip,
+      file = el.files?.[0],
+      alert = dialog.querySelector('[role=alert]');
+    if (!current) return;
+    alert.textContent = '';
+    if (el.name === 'a' || el.name === 'b') {
+      clipSet(el.name, +el.value);
+      clipLines();
+    } else if (el.name === 'clipsource') {
+      clipReset();
+      for (const n of dialog.querySelectorAll('[data-from]')) n.hidden = n.dataset.from !== el.value;
+    } else if ((el.name === 'clipsubs' && file) || (el.name === 'clipraw' && el.value.trim())) {
+      try {
+        if (file?.size > 600000) throw Error('600 KB max');
+        const rows = clipParse(file ? await file.text() : el.value);
+        if (!rows.length || !rows.every((r) => r.end))
+          throw Error(t('Subtitles need timestamps', 'Phụ đề phải có mốc thời gian'));
+        if (current !== clip) return;
+        clip.subs = rows;
+        clipLines();
+      } catch (err) {
+        alert.textContent = err.message;
+      }
+    } else if (el.name === 'clipfile' && file) {
+      const v = $('.dt-clip video');
+      clipReset();
+      current.url = URL.createObjectURL(file);
+      current.video = file.type.startsWith('video');
+      v.style.height = current.video ? '' : '54px';
+      v.onloadedmetadata = async () => {
+        if (current !== clip || !isFinite(v.duration) || v.duration < 1) return;
+        clipReady(v.duration);
+        const url = current.url;
+        const graph = await M.peaks(file);
+        if (current === clip && url === current.url && graph) {
+          clip.points = graph();
+          clipShow();
+        }
+      };
+      v.onerror = () => {
+        alert.textContent = t('This browser cannot play the file.', 'Trình duyệt không phát được file này.');
+      };
+      v.src = current.url;
+      if (!$('[name=title]').value) $('[name=title]').value = file.name.replace(/\.[^.]+$/, '').slice(0, 120);
+    }
+  }
+  function clipReady(duration) {
+    clip.duration = duration;
+    clip.a = 0;
+    clip.b = Math.min(duration, CLIP_MAX);
+    for (const n of ['a', 'b']) $(`[name=${n}]`).max = duration;
+    $('.dt-clip').hidden = false;
+    clipShow();
+    clipLines();
+  }
+  // Đổi nguồn thì bỏ video cũ; phụ đề đã nhập vẫn giữ.
+  function clipReset() {
+    const v = $('.dt-clip video');
+    clip.tube?.destroy();
+    clip.tube = clip.points = null;
+    clip.duration = 0;
+    clip.videoId = '';
+    clearInterval(clip.timer);
+    v.pause();
+    v.onloadedmetadata = v.onerror = null;
+    v.removeAttribute('src');
+    v.load();
+    if (clip.url) URL.revokeObjectURL(clip.url);
+    clip.url = '';
+    $('.dt-cliptube').replaceChildren();
+    $('.dt-clip').hidden = true;
+  }
+  async function clipOpen() {
+    const current = clip,
+      alert = dialog.querySelector('[role=alert]'),
+      id = youtubeId($('[name=cliplink]').value.trim());
+    alert.textContent = '';
+    if (!id) {
+      alert.textContent = t('Paste a valid YouTube link', 'Hãy dán link YouTube hợp lệ');
+      return;
+    }
+    clipReset();
+    current.videoId = id;
+    $('.dt-clip').hidden = false;
+    try {
+      const player = await ytOpen($('.dt-cliptube'), id);
+      if (current !== clip || current.videoId !== id) return player.destroy();
+      current.tube = player;
+      let tries = 0;
+      while (!player.getDuration() && tries++ < 40) await new Promise((r) => setTimeout(r, 250));
+      if (current !== clip || current.tube !== player) return;
+      if (!player.getDuration()) throw Error(t('Livestreams are not supported', 'Không đọc được độ dài video'));
+      clipReady(player.getDuration());
+      if (!$('[name=title]').value) $('[name=title]').value = (player.getVideoData?.().title || '').slice(0, 120);
+    } catch (err) {
+      if (current === clip) alert.textContent = err.message;
+    }
+  }
+  function clipAction(act, end) {
+    if (act === 'clipopen') return clipOpen();
+    const v = $('.dt-clip video'),
+      y = clip?.tube;
+    if (!clip?.duration) return;
+    if (y) {
+      if (act === 'clipmark') {
+        clipSet(end, y.getCurrentTime());
+        clipLines();
+        return;
+      }
+      const from = Date.now();
+      clearInterval(clip.timer);
+      y.seekTo(clip.a, true);
+      y.playVideo();
+      const current = clip;
+      clip.timer = setInterval(() => {
+        if (clip !== current || !current.tube) return clearInterval(current.timer);
+        if (Date.now() - from > 1500 && y.getCurrentTime() >= current.b) {
+          y.pauseVideo();
+          clearInterval(current.timer);
+        }
+      }, 250);
+      return;
+    }
+    if (act === 'clipmark') {
+      clipSet(end, v.currentTime);
+      clipLines();
+      return;
+    }
+    v.currentTime = clip.a;
+    v.ontimeupdate = () => {
+      if (!clip || v.currentTime >= clip.b) {
+        v.pause();
+        v.ontimeupdate = null;
+      }
+    };
+    v.play().catch(() => {});
+  }
+  async function saveClip(f) {
+    const life = lifetime,
+      file = f.clipfile.files[0],
+      title = f.title.value.trim(),
+      script = f.script.value.trim();
+    const web = f.clipsource.value === 'youtube';
+    if (!clip?.duration || (web ? !clip.tube : !file))
+      throw Error(t('Open a video or choose a file first', 'Hãy mở video hoặc chọn file trước'));
+    if (clip.b - clip.a > CLIP_MAX + 0.05) throw Error(t('Maximum 20 minutes', 'Tối đa 20 phút'));
+    const lines = C.parse(script);
+    if (!lines.length || !lines.every((r) => r.end))
+      throw Error(t('Add timed subtitles for this segment', 'Cần phụ đề có mốc thời gian cho đoạn này'));
+    if (lines.some((r) => r.start >= clip.b || r.end <= clip.a || r.end > clip.duration + 1))
+      throw Error(t('A line is outside the segment', 'Có câu nằm ngoài đoạn A–B'));
+    if (!title) throw Error('Title / Tên bài');
+    const id = 'u' + crypto.randomUUID();
+    const lesson = {
+      id,
+      custom: true,
+      title,
+      topic: 'Personal',
+      level: 'B2',
+      accent: 'Other',
+      art: s.lessons.length % 5,
+      script,
+      lines,
+      url: web ? 'https://www.youtube.com/watch?v=' + clip.videoId : '',
+      direct: false,
+      file: web ? '' : file.name,
+      video: web || clip.video,
+    };
+    if (!web) await M.asset(key + '/' + id, file);
+    if (life !== lifetime) return;
+    s.lessons = [lesson, ...s.lessons];
+    filter = {};
+    save();
+    dialog.close();
+    go('library');
+  }
   function editor(l) {
     editing = l;
     modal(
@@ -631,7 +1052,7 @@ const dictationModule = (() => {
   }
 
   const backed = () =>
-    Boolean(L().file || L().direct || (L().track && !s.settings.voiceA && !s.settings.voiceB));
+    Boolean(L().file || L().direct || tubed(L()) || (L().track && !s.settings.voiceA && !s.settings.voiceB));
   const recordingKey = () => key + '/' + L().id + '/voice/' + S().i;
   const mediaFile = () => key + '/' + L().id;
   function playFeedback(v, n) {
@@ -660,7 +1081,7 @@ const dictationModule = (() => {
     if (full && active) {
       let idx = n;
       if (backed() && mediaReady) {
-        const time = video.currentTime;
+        const time = deck.currentTime;
         const lines = L().lines;
         idx = Math.max(currentPlay, 0);
         if (time < lines[idx].start) idx = 0;
@@ -769,7 +1190,7 @@ const dictationModule = (() => {
       p = S(),
       r = p.step === 4;
     return `<div class="dt-between"><small>${t('Line', 'Câu')} ${p.i + 1} / ${l.lines.length} · ${esc(line().role)} ${line().end != null ? ` · ${fmt(line().start)} – ${fmt(line().end)}` : ''}</small><div class="dt-actions">${l.url ? `<a href="${esc(C.url(l.url))}" target="_blank" rel="noopener noreferrer">${t('Source', 'Nguồn')} ↗</a>` : ''}${ib('pin', 'star', t('Save for review', 'Lưu để ôn'), s.reviews[l.id + ':' + p.i] ? 'dt-fav dt-flat' : 'dt-flat')}</div></div>
- ${youtubeId(l.url) ? `<div class="dt-external">${b('embed', t('Open YouTube player', 'Mở trình phát YouTube'), '', 'play')}<small>${t('Use the video controls. The buttons below read your transcript.', 'Dùng nút trong video. Nút bên dưới đọc lời thoại bạn nhập.')}</small></div>` : ''}<div class="dt-wavebox"></div>
+ ${youtubeId(l.url) && !tubed(l) ? `<div class="dt-external">${b('embed', t('Open YouTube player', 'Mở trình phát YouTube'), '', 'play')}<small>${t('Use the video controls. The buttons below read your transcript.', 'Dùng nút trong video. Nút bên dưới đọc lời thoại bạn nhập.')}</small></div>` : ''}<div class="dt-wavebox"></div>
  <div class="dt-controls">${ib('prev', 'prev', t('Previous', 'Câu trước'))}${ib('replay', 'replay', t('Replay', 'Nghe lại'))}${ib('play', 'play', t('Play', 'Phát'), 'dt-primary dt-play')}${ib('next', 'next', t('Next', 'Câu sau'))}${!r ? b('all', t('Play all', 'Cả bài'), 'dt-flat') : ''}</div>
  <div class="dt-controls dt-options">${sel(
    'rate',
@@ -958,6 +1379,7 @@ const dictationModule = (() => {
     compareNext = false;
     selected = '';
     media.clear();
+    tubeClose();
     clearClip();
     sourceFile = null;
     soundPeaks = null;
@@ -972,6 +1394,7 @@ const dictationModule = (() => {
   }
   async function loadMedia(l) {
     const ticket = lifetime;
+    if (tubed(l)) return tubeLoad(l);
     const file = l.file ? await M.asset(mediaFile()) : l.track || C.url(l.url);
     if (ticket !== lifetime || page !== 'practice' || L() !== l) return;
     if (!file) {
@@ -998,6 +1421,10 @@ const dictationModule = (() => {
   }
   function renderPage() {
     if (!root) return;
+    if (tubeBox && page !== 'practice') {
+      tube?.pauseVideo();
+      tubeBox.hidden = true;
+    } else if (tubeBox && tube) tubeBox.hidden = false;
     if (media.recording) stopRecording();
     root.classList.toggle('dt-lite', !!s.settings.reduce);
     root.classList.toggle('dt-focus', focus && page === 'practice');
@@ -1009,7 +1436,7 @@ const dictationModule = (() => {
       main.innerHTML = room();
       $('.dt-screen').append(video);
       $('.dt-take').append(mine);
-      video.hidden = !L().video || !mediaReady;
+      video.hidden = !L().video || !mediaReady || !!tube;
       drawWave();
       clipUI();
       if (clipBlob && $('.dt-voicewave')) {
@@ -1318,6 +1745,9 @@ const dictationModule = (() => {
         case 'lesson':
           await importLesson(f);
           return;
+        case 'clip':
+          await saveClip(f);
+          return;
         case 'flash':
           await sendToHub(true, f.term.value.trim(), f.meaning.value.trim());
           break;
@@ -1325,7 +1755,7 @@ const dictationModule = (() => {
         case 'newsegment': {
           const start = +f.start.value,
             end = +f.end.value;
-          if (!(end > start && end <= video.duration + 0.05)) throw Error('A < B ≤ ' + fmt(video.duration));
+          if (!(end > start && end <= deck.duration + 0.05)) throw Error('A < B ≤ ' + fmt(deck.duration));
           const x = { text: f.text.value.trim(), role: f.role.value, start, end };
           if (form.dataset.form === 'segment' || !line().text) {
             L().lines[S().i] = x;
@@ -1496,6 +1926,14 @@ const dictationModule = (() => {
         case 'create':
           editor();
           return;
+        case 'clip':
+          clipper();
+          return;
+        case 'clipopen':
+        case 'clipmark':
+        case 'clipplay':
+          clipAction(a, k);
+          return;
         case 'edit':
           editor(find(k));
           return;
@@ -1615,7 +2053,7 @@ const dictationModule = (() => {
         case 'z':
         case 'clear': {
           if (a === 'clear') marked = {};
-          else marked[a === 'a' ? 'a' : 'b'] = +video.currentTime.toFixed(3);
+          else marked[a === 'a' ? 'a' : 'b'] = +deck.currentTime.toFixed(3);
           $('[data-act=a]').textContent = 'A ' + (marked.a ?? '');
           $('[data-act=z]').textContent = 'B ' + (marked.b ?? '');
           return;
@@ -1808,10 +2246,10 @@ const dictationModule = (() => {
       case 'repeat':
       case 'gap':
         s.settings[name] = +value;
-        video.playbackRate = s.settings.rate;
+        deck.playbackRate = s.settings.rate;
         break;
       case 'seek':
-        if (isFinite(video.duration)) video.currentTime = (value / 1000) * video.duration;
+        if (isFinite(deck.duration)) deck.currentTime = (value / 1000) * deck.duration;
         return;
       case 'writing':
         p.task = +value;
@@ -1875,10 +2313,13 @@ const dictationModule = (() => {
     mine.controls = true;
     mine.className = 'dt-mine';
     mine.hidden = true;
-    root.append(video, mine);
+    tubeBox = document.createElement('div');
+    tubeBox.className = 'dt-tube';
+    tubeBox.hidden = true;
+    root.append(video, mine, tubeBox);
     video.hidden = true;
     media = M.create(
-      video,
+      deck,
       () =>
         msg(
           t(
@@ -1920,6 +2361,7 @@ const dictationModule = (() => {
     on(root, 'input', input);
     on(root, 'submit', submit);
     on(root, 'change', async (e) => {
+      if (e.target.closest('[data-form=clip]')) return clipChange(e.target);
       if (e.target.name === 'subs' && e.target.files[0]) {
         try {
           if (e.target.files[0].size > 600000) throw Error('600 KB max');
@@ -1973,6 +2415,7 @@ const dictationModule = (() => {
     else sync();
   }
   function destroy() {
+    closeClip();
     if (!root) return;
     if (page === 'practice') save();
     if (s.dirty && !syncing) sync();

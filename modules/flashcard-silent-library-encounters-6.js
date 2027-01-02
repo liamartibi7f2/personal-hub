@@ -5,7 +5,7 @@ const SilentFinalMatch=(()=>{
   const forms=['Bán Thần Ẩn Danh','Thiên Khải Lưu Trữ','Kẻ Không Thể Được Viết Trước'];
   const level={name:'Observed',title:'Đấng Quan Sát Vạn Khả Thể',place:'Vương Điện',life:360,seconds:30,count:15,
     pace:.55,story:'Đổi thế để phá dự đoán. Trả lại tên cho những thế giới bị giam trong Vương Điện.',
-    gates:[.8,.6,.4,.15],phases:titles.slice(1),end:18000};
+    gates:[.8,.6,.4,.15],phases:titles.slice(1),end:26000};
   const armorStops=[[13,11,10],[8,6,5],[2,0]];
   const shifts=[0,0,5000,6000,7000,14000];
   const cap=n=>Math.max(0,Math.min(100,n));
@@ -102,6 +102,12 @@ const SilentFinalMatch=(()=>{
       if(b.locks&&skill>5)skill=1;
       const [name,,kind,contact]=SilentWarMatch.techniques[skill];
       Object.assign(e,{skill,name,kind,contact});
+      // Existing abilities, shown as variants of the same resolved answer.
+      if(clean){
+        if(phase===3&&b.balance===2&&e.prior.balance===1)e.awakening=2;
+        if(phase===4&&b.eyes===9&&e.prior.eyes===6)e.awakening=3;
+        if(phase===5&&e.stage===0&&b.layerHits===0)e.awakening=1;
+      }
       const factor=hint?1:(stance===1?1.18:1)*(1+.1*(b.rank-1))*(read?.73:1);
       e.damage=Math.round((base+(reflect?40:0))*factor);
       e.note=read?'Đã bị đoán thế':reflect?'Phản đòn':b.locks?'Khóa phép III · '+b.locks:'';
@@ -113,6 +119,7 @@ const SilentFinalMatch=(()=>{
         const left=hp-e.damage;
         e.contact=reflect?.55:fast?.46:.52;
         e.hpAfter=left/total;
+        if(clean&&e.stage>0&&b.layerHits===1)e.awakening=e.stage===1?2:3;
         if(b.stage<2&&left<=Math.ceil(total*(b.stage?5:10)/100)){
           e.sunder=true;b.stage++;b.layerHits=0;
           e.note=b.stage===1?'Vỡ giáp':'Thần tàn';
@@ -129,7 +136,7 @@ const SilentFinalMatch=(()=>{
           e.transition=++b.phase;e.scene=titles[b.phase-1];b.locks=0;
           if(b.phase===3||b.phase===5)b.rank++;
           e.note=b.phase===3||b.phase===5?forms[b.rank-1]:e.scene;
-        }else Object.assign(e,{name:'Vô Tự Thiên Thư',skill:null,kind:'eternal',ultimate:true,contact:14.4,note:''});
+        }else Object.assign(e,{name:'Vô Tự Thiên Thư',skill:null,kind:'eternal',ultimate:true,contact:21.35,note:''});
       }
       return e;
     }
