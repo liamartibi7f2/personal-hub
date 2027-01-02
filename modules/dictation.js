@@ -903,16 +903,31 @@ const dictationModule = (() => {
       if (current === clip) alert.textContent = err.message;
     }
   }
-  // Tự lấy phụ đề qua hub_server.py. Không có server thì người dùng dán tay như cũ.
+  // Tự lấy phụ đề: hub_server.py trên máy này trước (không tốn credit), rồi tới Worker.
+  const CAPTION_API = (location.port === '8000' ? '.' : 'http://127.0.0.1:8000') + '/api/captions';
+  const CAPTION_CLOUD = 'https://captions.kiminonawanogame.workers.dev'; // URL Worker của bạn, ví dụ https://ten-worker.tai-khoan.workers.dev
   async function clipCaptions(current, id) {
     const note = dialog.querySelector('[role=alert]');
     note.textContent = t('Getting subtitles…', 'Đang lấy phụ đề…');
+    let reason = '';
     try {
-      const res = await fetch('./api/captions?v=' + id);
-      if (!res.ok) throw Error();
-      const { rows } = await res.json();
+      let rows;
+      for (const api of [CAPTION_API, CAPTION_CLOUD].filter(Boolean)) {
+        try {
+          const res = await fetch(api + '?v=' + id);
+          const data = await res.json();
+          if (res.ok && data.rows?.length) {
+            rows = data.rows;
+            break;
+          }
+          reason = data.error || reason;
+        } catch {
+          // Không kết nối được nguồn này, thử nguồn tiếp theo.
+        }
+        if (current !== clip || current.videoId !== id) return;
+      }
       if (current !== clip || current.videoId !== id) return;
-      if (!rows?.length) throw Error();
+      if (!rows) throw Error();
       current.subs = rows;
       clipLines();
       note.textContent = '';
@@ -921,8 +936,8 @@ const dictationModule = (() => {
         current.subs = [];
         $('[name=script]').value = '';
         note.textContent = t(
-          'No automatic subtitles (run hub_server.py, or the video has no English captions). Paste them below.',
-          'Không tự lấy được phụ đề (cần chạy hub_server.py, hoặc video không có phụ đề tiếng Anh). Hãy dán tay.',
+          `No automatic subtitles${reason && ` (${reason})`}. Paste them below.`,
+          `Không lấy được phụ đề${reason && ` (${reason})`}. Hãy dán tay.`,
         );
       }
     }
