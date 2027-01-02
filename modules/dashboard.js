@@ -190,6 +190,7 @@ const dashboardModule = (function () {
             </div>
           </section>
 
+          <button type="button" class="dct-dashboard" data-target="dictation" id="dct-dashboard">Dictation</button>
           <!-- Tài chính -->
           <section aria-labelledby="dsh-h-money">
             <h2 class="dsh-section-title" id="dsh-h-money">${t('moneyTitle')}</h2>
@@ -342,6 +343,7 @@ const dashboardModule = (function () {
 
       // ── Events (delegation, gắn một lần cho mỗi lần render) ──
       const root  = container.querySelector('.dsh');
+      if (typeof dictationModule !== 'undefined') dictationModule.dashboard();
       const board = document.getElementById('hub-viz-board');
       const go = (target) => { if (target && typeof app !== 'undefined' && app.switchTo) app.switchTo(target); };
       const self = this;

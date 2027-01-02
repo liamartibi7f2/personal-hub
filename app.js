@@ -458,6 +458,7 @@ function _exportBackup() {
     // Include any undiscovered hub_ keys just in case
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
+      if (k.startsWith('hub_dictation_') && k !== 'hub_dictation_' + (HubDB.getAuthStatus().uid || 'guest')) continue;
       if (k.startsWith('hub_') && !(k in backup)) {
         backup[k] = localStorage.getItem(k);
       }
@@ -570,6 +571,15 @@ function _importBackup(fileInput) {
 
       // Safely overwrite localStorage with validated data
       Object.entries(data).forEach(([key, value]) => {
+        if (key.startsWith('hub_dictation_')) {
+          if (key !== 'hub_dictation_' + (HubDB.getAuthStatus().uid || 'guest')) return;
+          const restored = typeof value === 'string' ? JSON.parse(value) : value;
+          if (!dictationModule.valid(restored)) return;
+          restored.dirty = true;
+          window.dispatchEvent(new Event('dictationRestore'));
+          localStorage.setItem(key, JSON.stringify(restored));
+          return;
+        }
         // Only store values that look like they were legitimately stored as strings
         if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
           localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));

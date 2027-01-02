@@ -17,6 +17,8 @@
 
   // ── Initialise on DOM ready ──
   document.addEventListener('DOMContentLoaded', function () {
+    // Local study mode still works if the external auth SDK couldn't load.
+    if (typeof firebase === 'undefined' || typeof firebase.auth !== 'function') return;
     _buildModal();
     _injectLoginButton();
     _injectPasswordSettings();

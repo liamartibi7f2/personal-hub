@@ -1186,6 +1186,60 @@ const HubDB = (function () {
   }
 
 
+  // Dictation uses the existing owner-only settings collection. Never include media.
+  async function dictationSync(uid, change) {
+    if (!uid || !_isOnline() || uid !== _user.uid) throw Error('Offline');
+    const ref = _userRef().collection('settings').doc('dictation-v1');
+    return _db.runTransaction(async tx => {
+      const doc = await tx.get(ref);
+      if (uid !== _user?.uid) throw Error('Account changed');
+      const remote = doc.exists ? doc.data() : null;
+      if (!change) return remote;
+      if ((remote?.rev || 0) !== change.rev) return { conflict: true, remote };
+      const next = { rev: change.rev + 1, text: change.text };
+      tx.set(ref, next);
+      return next;
+    });
+  }
+
+  // Append only the requested entry to the latest Notes/Flashcards workspace.
+  async function dictationAppend(uid, kind, item) {
+    await _ensureReady();
+    const cards = kind === 'card';
+    const key = cards ? FLASHCARD_KEY : LOCAL_KEY;
+    const field = cards ? 'flashcardsData' : 'workspace';
+    const group = cards ? 'decks' : 'folders';
+    const list = cards ? 'cards' : 'notes';
+    function append(data) {
+      if (!data) data = { [group]: [] };
+      if (!Array.isArray(data[group]) || data[group].some(g => !Array.isArray(g[list]))) throw Error('Check workspace / Kiểm tra dữ liệu');
+      let parent = data[group].find(g => g.id === 'dictation_inbox');
+      if (!parent) {
+        parent = { id: 'dictation_inbox', title: 'Dictation', name: 'Dictation', [list]: [] };
+        if (cards) parent.language = 'en';
+        data[group].push(parent);
+      }
+      if (parent[list].some(x => cards ? x.term?.toLowerCase() === item.term.toLowerCase() : x.content === item.content && x.title === item.title)) return null;
+      parent[list].push(item);
+      return data;
+    }
+    if ((_user?.uid || null) !== uid) throw Error('Account changed');
+    let result;
+    if (uid) {
+      if (!_isOnline()) throw Error('Reconnect / Cần kết nối mạng');
+      const ref = cards ? _userRef() : _notesDocRef();
+      result = await _db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (uid !== _user?.uid) throw Error('Account changed');
+        const data = append(snap.exists ? snap.data()[field] : null);
+        if (data) tx.set(ref, { [field]: data }, {merge: true});
+        return data;
+      });
+    } else result = append(JSON.parse(localStorage.getItem(key) || 'null'));
+    if (result && (_user?.uid || null) === uid) localStorage.setItem(key, JSON.stringify(result));
+    return !!result;
+  }
+
   // ── Expose public API ──
 
   // ── Focus Vibe ──
@@ -1972,6 +2026,7 @@ const HubDB = (function () {
   // ── Expose public API ──
 
   return {
+    dictationSync, dictationAppend,
     saveNotesData: saveNotesData,
     loadNotesData: loadNotesData,
     saveFlashcardsData: saveFlashcardsData,
