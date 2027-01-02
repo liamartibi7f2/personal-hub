@@ -898,8 +898,33 @@ const dictationModule = (() => {
       if (!player.getDuration()) throw Error(t('Livestreams are not supported', 'Không đọc được độ dài video'));
       clipReady(player.getDuration());
       if (!$('[name=title]').value) $('[name=title]').value = (player.getVideoData?.().title || '').slice(0, 120);
+      await clipCaptions(current, id);
     } catch (err) {
       if (current === clip) alert.textContent = err.message;
+    }
+  }
+  // Tự lấy phụ đề qua hub_server.py. Không có server thì người dùng dán tay như cũ.
+  async function clipCaptions(current, id) {
+    const note = dialog.querySelector('[role=alert]');
+    note.textContent = t('Getting subtitles…', 'Đang lấy phụ đề…');
+    try {
+      const res = await fetch('./api/captions?v=' + id);
+      if (!res.ok) throw Error();
+      const { rows } = await res.json();
+      if (current !== clip || current.videoId !== id) return;
+      if (!rows?.length) throw Error();
+      current.subs = rows;
+      clipLines();
+      note.textContent = '';
+    } catch {
+      if (current === clip && current.videoId === id) {
+        current.subs = [];
+        $('[name=script]').value = '';
+        note.textContent = t(
+          'No automatic subtitles (run hub_server.py, or the video has no English captions). Paste them below.',
+          'Không tự lấy được phụ đề (cần chạy hub_server.py, hoặc video không có phụ đề tiếng Anh). Hãy dán tay.',
+        );
+      }
     }
   }
   function clipAction(act, end) {
